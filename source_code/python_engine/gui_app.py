@@ -1376,7 +1376,7 @@ def main():
         js_api=api,
         width=980,
         height=640,
-        min_size=(780, 520),
+        min_size=(360, 480),
         background_color="#12110f"
     )
     api.set_window(window)
