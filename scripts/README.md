@@ -15,23 +15,6 @@
 
 ---
 
-## 🧪 สคริปต์ทดลองและดีบัก (`scripts/dev/`)
-
-| ชื่อไฟล์ | วัตถุประสงค์การใช้งาน |
-|---|---|
-| `dev/analyze_snapshot.py` | วิเคราะห์ไฟล์ snapshot ที่บันทึกจากการสแกน |
-| `dev/check_show_many.py` | ตรวจสอบจำนวนการแสดงผลรายการบนหน้าเว็บ |
-| `dev/find_graphql.py` | ดักจับและวิเคราะห์โมดูล JavaScript / GraphQL ของ Instagram Web |
-| `dev/find_last_one.py` | ตรวจสอบตำแหน่งรายการสุดท้ายจากการดึงข้อมูล |
-| `dev/test_db.py` | ตรวจสอบโครงสร้างและข้อมูลในฐานข้อมูล SQLite (`unfollowx.db`) |
-| `dev/test_fetch.py` | ทดสอบการดึงข้อมูล Endpoint ต่างๆ ของ Instagram ผ่าน Playwright Session |
-| `dev/test_graphql.py` | ทดสอบการยิง GraphQL Queries บนหน้าโปรไฟล์ |
-| `dev/test_graphql_hashes.py` | ทดสอบ Query Hashes / Persisted Queries ของ Instagram |
-| `dev/test_modal_now.py` | ทดสอบการเปิดและดึงข้อมูลจาก Modal รายชื่อ |
-| `dev/test_pagination.py` | ทดสอบการแบ่งหน้า (Pagination / `max_id`) |
-
----
-
 ## 🚀 ตัวอย่างคำสั่งใช้งาน
 
 ### 1. รันระบบเฝ้าระวัง Cooldown:
