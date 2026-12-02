@@ -14,7 +14,7 @@
       --bg-surface-elevated: #161824;
       --bg-card: rgba(22, 24, 36, 0.72);
       --bg-card-hover: rgba(30, 33, 49, 0.85);
-      --bg-glass: rgba(16, 18, 26, 0.82);
+      --bg-glass: rgb(18, 20, 28);
       
       /* Subtle Architectural Borders */
       --border-subtle: rgba(255, 255, 255, 0.06);
@@ -98,7 +98,6 @@
       gap: 16px;
       border-bottom: 1px solid var(--border-subtle);
       background: var(--bg-glass);
-      backdrop-filter: blur(20px) saturate(180%);
       flex-shrink: 0;
       z-index: 30;
     }
@@ -455,7 +454,6 @@
       padding: 32px 28px;
       text-align: center;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-      backdrop-filter: blur(20px);
     }
     .gate-icon {
       width: 54px;
@@ -532,8 +530,7 @@
       gap: 12px;
       align-items: center;
       border-bottom: 1px solid var(--border-subtle);
-      background: rgba(16, 18, 26, 0.7);
-      backdrop-filter: blur(16px);
+      background: rgb(18, 20, 28);
       flex-shrink: 0;
       flex-wrap: wrap;
     }
@@ -834,7 +831,6 @@
       position: fixed;
       inset: 0;
       background: rgba(4, 5, 8, 0.78);
-      backdrop-filter: blur(10px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -849,7 +845,6 @@
       border-radius: var(--radius-lg);
       box-shadow: 0 32px 80px rgba(0, 0, 0, 0.6);
       overflow: hidden;
-      backdrop-filter: blur(24px);
     }
     .modal-h {
       padding: 20px 20px 0;
@@ -892,7 +887,6 @@
       display: none;
       z-index: 50;
       box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6);
-      backdrop-filter: blur(20px);
     }
     .menu.open { display: block; }
     .menu button {
@@ -954,7 +948,6 @@
       opacity: 0;
       transform: translateY(6px);
       transition: all 160ms ease;
-      backdrop-filter: blur(16px);
     }
     .toast.show { opacity: 1; transform: translateY(0); }
     .toast.ok { border-color: var(--success-border); color: #86efac; }
@@ -1054,7 +1047,7 @@
           <b id="statDailyQuota">0 / 50</b>
         </div>
         <div class="quota-track"><div class="quota-fill" id="quotaFill"></div></div>
-        <div class="quota-note" data-i18n="quotaNote">จำกัด 50 คน/วัน · แบทช์ละไม่เกินที่ตั้งไว้</div>
+        <div class="quota-note" data-i18n="quotaNote">จำกัดตามโควตาความปลอดภัย · แบทช์ละไม่เกินที่ตั้งไว้</div>
       </div>
 
       <div class="stats">
@@ -1282,7 +1275,7 @@
         metricNonFollowers: "ไม่ฟอลกลับ", metricFollowing: "กำลังติดตาม", metricFollowers: "ผู้ติดตาม",
         metricMutual: "ติดตามกัน", metricProtected: "คุ้มครอง",
         heroSubIdle: "รอสแกนบัญชี", heroSubReady: "บัญชีที่ไม่ติดตามกลับ",
-        quotaLabel: "โควตา 24 ชม.", quotaNote: "จำกัด 50 คน/วัน · แบทช์ละไม่เกินที่ตั้งไว้",
+        quotaLabel: "โควตา 24 ชม.", quotaNote: "จำกัดตามโควตาความปลอดภัย · แบทช์ละไม่เกินที่ตั้งไว้",
         btnChrome: "เปิด Instagram", btnScan: "สแกนใหม่", btnHistory: "ประวัติ",
         menuLang: "ภาษา", menuExport: "ส่งออก CSV", menuLogs: "เปิดโฟลเดอร์ Log",
         speedLabel: "ความเร็ว", batchLabel: "แบทช์",
@@ -1333,7 +1326,7 @@
         metricNonFollowers: "Not following back", metricFollowing: "Following", metricFollowers: "Followers",
         metricMutual: "Mutual", metricProtected: "Protected",
         heroSubIdle: "Waiting for scan", heroSubReady: "Accounts not following you back",
-        quotaLabel: "24h quota", quotaNote: "Max 50 / day · batch capped by selector",
+        quotaLabel: "24h quota", quotaNote: "Safety quota applies · batch capped by selector",
         btnChrome: "Open Instagram", btnScan: "Rescan", btnHistory: "History",
         menuLang: "Language", menuExport: "Export CSV", menuLogs: "Open log folder",
         speedLabel: "Speed", batchLabel: "Batch",
@@ -1398,6 +1391,8 @@
     let lastShownError = null;
     let lastShownScanError = null;
     let currentDailyCount = 0;
+let currentDailyMax = 50;
+let pollDelay = 1000;
     let uiPhase = "login";
     const domCache = {};
 
@@ -1452,7 +1447,7 @@
 
     function getBatchCap() {
       const n = parseInt((document.getElementById("batchSize") || {}).value || "10", 10);
-      const left = Math.max(0, 50 - currentDailyCount);
+      const left = Math.max(0, currentDailyMax - currentDailyCount);
       return Math.min(Math.max(1, n || 10), 15, Math.max(1, left || 1));
     }
 
@@ -1781,31 +1776,72 @@
         box.appendChild(empty);
         return;
       }
-      const slice = list.slice(0, renderedLimit);
-      box.innerHTML = slice.map(u => {
-        const prot = protectedSet.has(u.username);
-        const checked = selectedSet.has(u.username) ? "checked" : "";
-        const chips = [];
-        if (prot) chips.push(`<span class="chip ok">${t("chipProtected")}</span>`);
-        if (u.is_verified) chips.push(`<span class="chip ver">Verified</span>`);
-        if (u.is_private) chips.push(`<span class="chip priv">Private</span>`);
-        const avInner = u.profile_pic_url
-          ? `<img class="avatar" src="${u.profile_pic_url}" alt="" onerror="this.outerHTML='<div class=\\'avatar ph\\'>${(u.username||'?')[0].toUpperCase()}</div>'">`
-          : `<div class="avatar ph">${(u.username || "?")[0].toUpperCase()}</div>`;
-        const av = `<div class="avatar-wrap">${avInner}</div>`;
-        return `<div class="row ${prot ? "protected" : ""}" id="row-${u.username}">
-          <div><input type="checkbox" class="check user-check" data-uname="${u.username}" ${checked} ${prot ? "disabled" : ""} onchange="toggleSelect('${u.username}', this.checked)"></div>
-          <div class="user">${av}<div class="user-meta"><div class="name" style="cursor:pointer" onclick="openProfileInChrome('${u.username}')" title="คลิกเพื่อเปิดโปรไฟล์ใน Chrome">@${u.username} <span style="font-size:11px;opacity:0.6">↗</span></div><div class="full">${u.full_name || ""}</div></div></div>
-          <div class="chips">${chips.join("") || '<span class="chip">—</span>'}</div>
-          <div class="row-actions">
-            <button class="btn btn-soft btn-sm" onclick="openProfileInChrome('${u.username}')" title="เปิดหน้าโปรไฟล์ในเบราว์เซอร์เพื่อกดยกเลิกเอง">🌐 ดูโปรไฟล์</button>
-            <button class="btn btn-soft btn-sm" onclick="toggleProtect('${u.username}')">${prot ? t("btnUnprotect") : t("btnProtect")}</button>
-            <button class="btn btn-danger btn-sm" ${prot ? "disabled" : ""} onclick="unfollowSingle('${u.id}', '${u.username}', '${(u.full_name || "").replace(/'/g, "\\'")}')">${t("btnUnfollowRow")}</button>
-          </div>
-        </div>`;
-      }).join("");
+      box.innerHTML = list.slice(0, renderedLimit).map(rowHTML).join("");
       updateSelectedUI();
     }
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function rowHTML(u) {
+      const prot = protectedSet.has(u.username);
+      const un = esc(u.username);
+      const letter = esc((u.username || "?")[0].toUpperCase());
+      const chips = [];
+      if (prot) chips.push(`<span class="chip ok">${t("chipProtected")}</span>`);
+      if (u.is_verified) chips.push(`<span class="chip ver">Verified</span>`);
+      if (u.is_private) chips.push(`<span class="chip priv">Private</span>`);
+      const av = u.profile_pic_url
+        ? `<img class="avatar" loading="lazy" src="${esc(u.profile_pic_url)}" data-ph="${letter}" alt="">`
+        : `<div class="avatar ph">${letter}</div>`;
+      return `<div class="row ${prot ? "protected" : ""}" data-uname="${un}" data-uid="${esc(u.id)}">
+        <div><input type="checkbox" class="check user-check" data-act="select" ${selectedSet.has(u.username) ? "checked" : ""} ${prot ? "disabled" : ""}></div>
+        <div class="user"><div class="avatar-wrap">${av}</div><div class="user-meta"><div class="name" style="cursor:pointer" data-act="open" title="เปิดโปรไฟล์">@${un} <span style="font-size:11px;opacity:0.6">↗</span></div><div class="full">${esc(u.full_name)}</div></div></div>
+        <div class="chips">${chips.join("") || '<span class="chip">—</span>'}</div>
+        <div class="row-actions">
+          <button class="btn btn-soft btn-sm" data-act="protect">${prot ? t("btnUnprotect") : t("btnProtect")}</button>
+          <button class="btn btn-danger btn-sm" data-act="unfollow" ${prot ? "disabled" : ""}>${t("btnUnfollowRow")}</button>
+        </div>
+      </div>`;
+    }
+
+    function findUser(uname) {
+      return allNonFollowers.find(u => u.username === uname) || allLostFollowers.find(u => u.username === uname);
+    }
+
+    function rowEl(uname) {
+      return document.querySelector(`#userList .row[data-uname="${CSS.escape(uname)}"]`);
+    }
+
+    function refreshRow(uname) {
+      const el = rowEl(uname), u = findUser(uname);
+      if (el && u) el.outerHTML = rowHTML(u);
+    }
+
+    (function bindUserList() {
+      const box = document.getElementById("userList");
+      box.addEventListener("error", e => {
+        const img = e.target;
+        if (img.tagName !== "IMG") return;
+        const d = document.createElement("div");
+        d.className = "avatar ph";
+        d.textContent = img.dataset.ph || "?";
+        img.replaceWith(d);
+      }, true);
+      box.addEventListener("click", e => {
+        const el = e.target.closest("[data-act]");
+        const row = e.target.closest(".row");
+        if (!el || !row || el.dataset.act === "select") return;
+        const uname = row.dataset.uname;
+        if (el.dataset.act === "open") openProfileInChrome(uname);
+        else if (el.dataset.act === "protect") toggleProtect(uname);
+        else if (el.dataset.act === "unfollow") unfollowSingle(row.dataset.uid, uname, (findUser(uname) || {}).full_name);
+      });
+      box.addEventListener("change", e => {
+        if (e.target.dataset.act === "select") toggleSelect(e.target.closest(".row").dataset.uname, e.target.checked);
+      });
+    })();
 
     function loadMoreUsers() {
       renderedLimit += 80;
@@ -1826,9 +1862,9 @@
       const count = selectedSet.size;
       setIfChanged("selectedCount", String(count));
       const unfollowBtn = document.getElementById("btnUnfollowSelected");
-      if (unfollowBtn) unfollowBtn.disabled = count === 0 || isBusy || currentDailyCount >= 50;
+      if (unfollowBtn) unfollowBtn.disabled = count === 0 || isBusy || currentDailyCount >= currentDailyMax;
       const btnClean = document.getElementById("btnAutoClean");
-      if (btnClean) btnClean.disabled = isBusy || currentDailyCount >= 50 || allNonFollowers.length === 0;
+      if (btnClean) btnClean.disabled = isBusy || currentDailyCount >= currentDailyMax || allNonFollowers.length === 0;
       setIfChanged("statProtected", String(protectedSet.size));
     }
 
@@ -1850,7 +1886,8 @@
         }
       }
       saveProtected();
-      renderCurrentList(false);
+      if (currentFilter === "protected") renderCurrentList(false);
+      else { refreshRow(uname); updateSelectedUI(); }
       playChime("click");
     }
 
@@ -1873,7 +1910,7 @@
     function removeUserFromData(uname) {
       allNonFollowers = allNonFollowers.filter(u => u.username !== uname);
       selectedSet.delete(uname);
-      const row = document.getElementById(`row-${uname}`);
+      const row = rowEl(uname);
       if (row) {
         row.classList.add("gone");
         setTimeout(() => row.remove(), 280);
@@ -1889,7 +1926,7 @@
         if (!protectedSet.has(u.username)) targets.push({ id: u.id, username: u.username });
       }
       if (!targets.length) return showToast(t("emptyClean"), "info");
-      if (currentDailyCount >= 50) return showToast(t("quotaNote"), "error");
+      if (currentDailyCount >= currentDailyMax) return showToast(t("quotaNote"), "error");
       const cap = getBatchCap();
       const finalTargets = targets.slice(0, cap);
       const ok = await showModal({
@@ -1911,7 +1948,7 @@
       const ok = await showModal({
         title: t("confirmUnfollowSingleTitle"),
         subtitle: `@${uname}`,
-        htmlContent: t("confirmUnfollowSingleBody", { username: uname, fullName: fullName || "-" }),
+        htmlContent: t("confirmUnfollowSingleBody", { username: esc(uname), fullName: esc(fullName) || "-" }),
         confirmText: t("btnUnfollowRow"),
         confirmClass: "btn-danger"
       });
@@ -1923,7 +1960,7 @@
 
     async function unfollowSelected() {
       if (isBusy || !selectedSet.size) return;
-      if (currentDailyCount >= 50) return showToast(t("quotaNote"), "error");
+      if (currentDailyCount >= currentDailyMax) return showToast(t("quotaNote"), "error");
       const cap = getBatchCap();
       const names = Array.from(selectedSet).slice(0, cap);
       const targetList = [];
@@ -1985,6 +2022,7 @@
       try {
         const st = await window.pywebview.api.get_app_state();
         if (!st) return;
+        pollDelay = (st.is_scanning || st.is_unfollowing) ? 400 : 1000;
 
         const dot = document.getElementById("liveDot");
         if (st.logged_in) {
@@ -2079,7 +2117,7 @@
           await showModal({
             title: currentLang === "th" ? "หยุดเพื่อความปลอดภัย" : "Safety stop",
             subtitle: currentLang === "th" ? "ระบบตัดคำขอทั้งหมดแล้ว" : "All requests halted",
-            htmlContent: `<div style="color:#ffb4a8">${st.error}</div><div style="margin-top:8px;color:var(--text-3);font-size:12px">${currentLang === "th" ? "พักอย่างน้อย 1–2 ชั่วโมงก่อนลองใหม่" : "Wait 1–2 hours before retrying"}</div>`,
+            htmlContent: `<div style="color:#ffb4a8">${esc(st.error)}</div><div style="margin-top:8px;color:var(--text-3);font-size:12px">${currentLang === "th" ? "พักอย่างน้อย 1–2 ชั่วโมงก่อนลองใหม่" : "Wait 1–2 hours before retrying"}</div>`,
             confirmText: t("modalOk"),
             confirmClass: "btn-danger",
             isAlert: true
@@ -2089,6 +2127,7 @@
         if (typeof st.daily_count === "number") {
           currentDailyCount = st.daily_count;
           const maxQ = st.daily_max || 50;
+          currentDailyMax = maxQ;
           setIfChanged("statDailyQuota", `${st.daily_count} / ${maxQ}`);
           const pct = Math.min(100, (st.daily_count / maxQ) * 100);
           const fill = document.getElementById("quotaFill");
@@ -2194,7 +2233,7 @@
           setIfChanged("footLeft", `UnfollowX v${info.version} · By ${info.author || "ZXD44"}`);
         }
       } catch (e) {}
-      setInterval(pollState, 350);
+      (function loop() { pollState().finally(() => setTimeout(loop, pollDelay)); })();
     });
   </script>
 </body>
