@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-datas = [('gui_template.html', '.')]
+datas = [('gui_template.html', '.'), ('scan.js', '.')]
 datas += collect_data_files('playwright')
 datas += collect_data_files('webview')
 

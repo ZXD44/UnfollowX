@@ -332,7 +332,7 @@ class StorageManager:
                 str(u.get("id") or ""),
                 str(u.get("username") or ""),
                 u.get("full_name", ""),
-                u.get("avatar_url", "")
+                u.get("avatar_url") or u.get("profile_pic_url", "")
             )
             for u in users
         ]

@@ -60,6 +60,46 @@ else:
     BASE_DIR = RESOURCE_DIR
 
 HTML_PATH = os.path.join(RESOURCE_DIR, "gui_template.html")
+with open(os.path.join(RESOURCE_DIR, "scan.js"), encoding="utf-8") as _f:
+    SCAN_JS = _f.read()
+
+
+def _norm_user(u):
+    return {
+        "id": str(u.get("id") or ""),
+        "username": u.get("username", ""),
+        "full_name": u.get("full_name", ""),
+        "profile_pic_url": u.get("profile_pic_url") or u.get("avatar_url", ""),
+        "is_verified": bool(u.get("is_verified")),
+        "is_private": bool(u.get("is_private")),
+    }
+
+
+def build_scan_data(following, followers, lost, cached=False):
+    """Single place deriving mutual / non_followers from raw following + followers lists."""
+    following = [_norm_user(u) for u in following]
+    followers = [_norm_user(u) for u in followers]
+    f_ids = {u["id"] for u in followers}
+    return {
+        "following_count": len(following),
+        "followers_count": len(followers),
+        "following": following,
+        "followers": followers,
+        "mutual": [u for u in following if u["id"] in f_ids],
+        "non_followers": [u for u in following if u["id"] not in f_ids],
+        "lost_followers": [_norm_user(u) for u in lost],
+        "is_cached": cached,
+    }
+
+
+def scan_summary(data):
+    return {
+        "following_count": len(data.get("following", [])),
+        "followers_count": len(data.get("followers", [])),
+        "mutual_count": len(data.get("mutual", [])),
+        "non_followers_count": len(data.get("non_followers", [])),
+        "lost_followers_count": len(data.get("lost_followers", [])),
+    }
 
 
 def find_chrome():
@@ -191,7 +231,8 @@ class BrowserWorker:
 
             # 2. Idle Heartbeat: check login status and watch for Checkpoints without blocking UI
             now = time.time()
-            if self.is_ready and self.browser and (now - last_cookie_check > 2.0):
+            busy = self.api._state.get("is_scanning") or self.api._state.get("is_unfollowing")
+            if self.is_ready and self.browser and not busy and (now - last_cookie_check > 8.0):
                 last_cookie_check = now
                 try:
                     current_url = self.page.url.lower() if self.page and not self.page.is_closed() else ""
@@ -264,67 +305,37 @@ class API:
             "lost_followers_count": 0
         }
         self._cached_scan_data = None
+        self._db_cache = {"daily_count": 0, "queue_stats": {"pending": 0, "completed": 0, "failed": 0, "total": 0}}
+        self._db_cache_at = 0.0
+        self._db_dirty = True
         self._window = None
         self._load_cached_snapshot_on_startup()
         self._worker = BrowserWorker(self)
 
     def _load_cached_snapshot_on_startup(self):
-        """Load latest saved following/followers snapshot from SQLite on startup for instant search."""
+        """Load latest saved snapshot from SQLite on startup for instant search."""
         try:
-            following = self.storage.get_last_scan_snapshot("following") or []
-            followers = self.storage.get_last_scan_snapshot("followers") or []
+            following = self.storage.get_last_scan_snapshot("following")
             if not following:
                 return
-            f_set = {str(u.get("id")) for u in followers}
-            non_followers = []
-            mutual = []
-            for u in following:
-                uid = str(u.get("id"))
-                entry = {
-                    "id": uid,
-                    "username": u.get("username", ""),
-                    "full_name": u.get("full_name", ""),
-                    "profile_pic_url": u.get("avatar_url", ""),
-                    "is_verified": False,
-                    "is_private": False,
-                }
-                if uid in f_set:
-                    mutual.append(entry)
-                else:
-                    non_followers.append(entry)
-            followers_fmt = [
-                {
-                    "id": str(u.get("id")),
-                    "username": u.get("username", ""),
-                    "full_name": u.get("full_name", ""),
-                    "profile_pic_url": u.get("avatar_url", ""),
-                    "is_verified": False,
-                    "is_private": False,
-                }
-                for u in followers
-            ]
-            following_fmt = mutual + non_followers
-            self._cached_scan_data = {
-                "following_count": len(following_fmt),
-                "followers_count": len(followers_fmt),
-                "following": following_fmt,
-                "followers": followers_fmt,
-                "mutual": mutual,
-                "non_followers": non_followers,
-                "lost_followers": [],
-                "is_cached": True,
-            }
-            self._state["scan_has_data"] = True
-            self._state["scan_summary"] = {
-                "following_count": len(following_fmt),
-                "followers_count": len(followers_fmt),
-                "mutual_count": len(mutual),
-                "non_followers_count": len(non_followers),
-                "lost_followers_count": 0,
-            }
-            logger.info("Loaded cached SQLite snapshot on startup: %d non-followers", len(non_followers))
+            data = build_scan_data(following, self.storage.get_last_scan_snapshot("followers"), [], cached=True)
+            self._publish_scan(data, progress=self._state["scan_progress"], percent=self._state["scan_percent"], keep_idle=True)
+            logger.info("Loaded cached SQLite snapshot on startup: %d non-followers", len(data["non_followers"]))
         except Exception as e:
             logger.warning("Failed to load startup snapshot: %s", e)
+
+    def _publish_scan(self, data, error=None, progress="สแกนสำเร็จ 100%", percent=100, keep_idle=False):
+        """Store scan data + summary and flip scan state (shared by startup, fallback, live scan)."""
+        with self._lock:
+            self._cached_scan_data = data
+            self._state["scan_summary"] = scan_summary(data)
+            self._state["lost_followers_count"] = len(data["lost_followers"])
+            self._state["scan_has_data"] = True
+            if not keep_idle:
+                self._state["is_scanning"] = False
+                self._state["scan_error"] = error
+                self._state["scan_percent"] = percent
+                self._state["scan_progress"] = progress
 
     def set_window(self, win):
         self._window = win
@@ -404,12 +415,20 @@ class API:
         """Called by UI timer (every ~300ms). Returns instantly with current thread-safe state snapshot."""
         with self._lock:
             snap = dict(self._state)
-            snap["daily_count"] = self.get_24h_unfollow_count()
-            snap["daily_max"] = self.safety.get_daily_quota(self._state.get("is_warmup", False))
-            snap["trust_score"] = self.safety.trust_score
-            snap["cooldown_remaining"] = self.safety.get_remaining_cooldown()
-            snap["queue_stats"] = self.storage.get_queue_stats()
-            return snap
+        # DB reads happen outside the lock and are cached (TTL) so polling stays cheap.
+        now = time.time()
+        if now - self._db_cache_at > 5.0 or self._db_dirty:
+            self._db_dirty = False
+            self._db_cache_at = now
+            self._db_cache = {
+                "daily_count": self.get_24h_unfollow_count(),
+                "queue_stats": self.storage.get_queue_stats(),
+            }
+        snap.update(self._db_cache)
+        snap["daily_max"] = self.safety.get_daily_quota(snap.get("is_warmup", False))
+        snap["trust_score"] = self.safety.trust_score
+        snap["cooldown_remaining"] = self.safety.get_remaining_cooldown()
+        return snap
 
     def get_queue_list(self):
         """Get pending queue items from persistent SQLite storage."""
@@ -488,23 +507,9 @@ class API:
                 if isinstance(self._cached_scan_data.get(key), list):
                     self._cached_scan_data[key] = [u for u in self._cached_scan_data[key] if _keep(u)]
 
-            following_cnt = len(self._cached_scan_data.get("following", []))
-            followers_cnt = len(self._cached_scan_data.get("followers", []))
-            mutual_cnt = len(self._cached_scan_data.get("mutual", []))
-            non_followers_cnt = len(self._cached_scan_data.get("non_followers", []))
-            lost_cnt = len(self._cached_scan_data.get("lost_followers", []))
-
-            self._cached_scan_data["following_count"] = following_cnt
-            self._cached_scan_data["followers_count"] = followers_cnt
-
-            self._state["scan_summary"] = {
-                "following_count": following_cnt,
-                "followers_count": followers_cnt,
-                "mutual_count": mutual_cnt,
-                "non_followers_count": non_followers_cnt,
-                "lost_followers_count": lost_cnt,
-            }
-            self._state["lost_followers_count"] = lost_cnt
+            self._cached_scan_data["following_count"] = len(self._cached_scan_data.get("following", []))
+            self._cached_scan_data["followers_count"] = len(self._cached_scan_data.get("followers", []))
+            self._state["scan_summary"] = scan_summary(self._cached_scan_data)
 
     def get_scan_results(self):
         """Returns the full parsed scan data directly via PyWebView's native JSON serialization without eval()."""
@@ -664,14 +669,7 @@ class API:
                             if "following" in self._cached_scan_data:
                                 self._cached_scan_data["following"].append(r)
 
-                non_f = self._cached_scan_data.get("non_followers", [])
-                self._state["scan_summary"] = {
-                    "following_count": len(self._cached_scan_data.get("following", [])),
-                    "followers_count": len(self._cached_scan_data.get("followers", [])),
-                    "mutual_count": len(self._cached_scan_data.get("mutual", [])),
-                    "non_followers_count": len(non_f),
-                    "lost_followers_count": 0
-                }
+                self._state["scan_summary"] = scan_summary(self._cached_scan_data)
                 self._state["scan_has_data"] = True
                 self._state["scan_error"] = None
                 self._state["scan_progress"] = f"เพิ่มรายชื่อด้วยตนเองสำเร็จ ({len(results)} คน)"
@@ -707,6 +705,7 @@ class API:
 
     def _save_history_item(self, item):
         """Record a single unfollow audit event."""
+        self._db_dirty = True
         try:
             self.storage.record_history(
                 user_id=item.get("id"),
@@ -772,234 +771,19 @@ class API:
 
                 self.update_state(scan_progress="กำลังดึงข้อมูลบัญชีและเริ่มต้นการสแกน...", scan_percent=2)
 
-                scan_script = f"""
-                async () => {{
-                    const passedDs = "{ds_user_id}";
-                    let ds = passedDs || document.cookie.match(/ds_user_id=([0-9]+)/)?.[1];
-                    if (!ds) {{
-                        ds = window._sharedData?.config?.viewerId || window.__initialData?.data?.viewer?.id;
-                    }}
-                    if (!ds) return {{ error: '⚠️ ไม่พบ Session บัญชีผู้ใช้ (กรุณาเปิดหน้าต่าง Instagram แล้วตรวจสอบว่าเข้าสู่ระบบเรียบร้อย)' }};
-
-                    const report = (pct, curr, tot, phase, msg) => {{
-                        if (window.report_scan_progress) {{
-                            window.report_scan_progress({{
-                                percent: Math.min(100, Math.max(0, Math.round(pct))),
-                                current: curr,
-                                total: tot,
-                                phase: phase,
-                                message: msg
-                            }});
-                        }}
-                    }};
-
-                    report(2, 0, 0, 'init', 'กำลังเตรียมการสแกน (2%)...');
-
-                    // 1. Try to fetch user info to know exact follower & following count
-                    let followingTarget = 0;
-                    let followersTarget = 0;
-                    try {{
-                        const infoRes = await fetch(`/api/v1/users/${{ds}}/info/`, {{
-                            credentials: 'include',
-                            headers: {{ 'x-ig-app-id': '936619743392459', 'x-requested-with': 'XMLHttpRequest' }}
-                        }});
-                        if (infoRes.ok) {{
-                            const text = await infoRes.text();
-                            if (text && !text.trim().startsWith('<')) {{
-                                const infoData = JSON.parse(text);
-                                followingTarget = infoData?.user?.following_count || 0;
-                                followersTarget = infoData?.user?.follower_count || 0;
-                            }}
-                        }}
-                    }} catch (e) {{}}
-
-                    const totalTarget = (followingTarget + followersTarget) || 0;
-                    let totalFetched = 0;
-
-                    report(5, 0, totalTarget, 'start', totalTarget > 0 ? `พบข้อมูลทั้งหมด ${{totalTarget}} คน (เริ่มสแกน 5%)...` : 'เริ่มดึงรายชื่อ (5%)...');
-
-                    const grab = async (ep, basePct, maxPhasePct, targetCount) => {{
-                        let all = [], mx = null;
-                        const maxP = {int(max_pages)};
-                        const epLabel = (ep === 'following') ? 'Following' : 'Followers';
-
-                        for (let i = 0; i < maxP; i++) {{
-                            // Use count=20 (standard Instagram web pagination size to avoid bot action blocks)
-                            const queryParam = (ep === 'followers') ? 'count=20&search_surface=follow_list_page' : 'count=20';
-                            const u = `/api/v1/friendships/${{ds}}/${{ep}}/?${{queryParam}}` + (mx ? `&max_id=${{encodeURIComponent(mx)}}` : '');
-                            let r;
-                            try {{
-                                r = await fetch(u, {{
-                                    credentials: 'include',
-                                    headers: {{
-                                        'x-ig-app-id': '936619743392459',
-                                        'x-requested-with': 'XMLHttpRequest',
-                                        'accept': '*/*'
-                                    }}
-                                }});
-                            }} catch (netErr) {{
-                                return {{ error: '⚠️ การเชื่อมต่อไปยัง Instagram ขัดข้อง: ' + (netErr?.message || netErr) }};
-                            }}
-
-                            const text = await r.text();
-
-                            // Action limit / rate limit detection
-                            if (r.status === 400 || r.status === 429) {{
-                                try {{
-                                    const errJson = JSON.parse(text);
-                                    if (errJson.message === 'feedback_required' || errJson.is_spam || errJson.feedback_title) {{
-                                        return {{
-                                            error: '🛡️ Instagram จำกัดความถี่ชั่วคราว (Action Block: Try Again Later)\\n\\n' +
-                                                   '• สาเหตุ: Instagram พักการเรียกดูรายชื่อชั่วคราวเพื่อปกป้องบัญชีของคุณ\\n' +
-                                                   '• วิธีแก้ไข: แนะนำพักการสแกนประมาณ 1–2 ชั่วโมง หรือเปิด Instagram เพื่อกดยืนยันปุ่มแจ้งเตือน\\n' +
-                                                   '• ข้อมูล: บัญชีของคุณยังปลอดภัย 100% ไม่มีการถูกแบนหรือรหัสผ่านหลุด'
-                                        }};
-                                    }}
-                                }} catch (e) {{}}
-                                return {{ error: '⚠️ Instagram แจ้งจำกัดความถี่ (HTTP ' + r.status + ') กรุณารอสักครู่' }};
-                            }}
-
-                            // Safe check against 302 redirect / HTML fallback
-                            if (!text || text.trim().startsWith('<') || r.redirected) {{
-                                return {{
-                                    error: '🛡️ บัญชีติดข้อจำกัดความถี่จาก Instagram (Action Cooldown)\\n\\n' +
-                                           '• สาเหตุ: Instagram กำลังพักการตอบสนองคำขอดูรายชื่อชั่วคราว (302 Cooldown)\\n' +
-                                           '• วิธีแก้ไข: แนะนำพักการใช้งานประมาณ 1–2 ชั่วโมง แล้วเปิดหน้า Instagram เพื่อตรวจเช็คสถานะ\\n' +
-                                           '• ข้อมูล: ระบบหยุดทำงานอัตโนมัติเพื่อความปลอดภัยของบัญชี 100%'
-                                }};
-                            }}
-
-                            let j;
-                            try {{
-                                j = JSON.parse(text);
-                            }} catch (parseErr) {{
-                                return {{ error: '⚠️ ไม่สามารถอ่านข้อมูล JSON จาก Instagram ได้ กรุณารีเฟรชเซสชัน' }};
-                            }}
-
-                            if (j.users && j.users.length) {{
-                                all.push(...j.users);
-                                totalFetched += j.users.length;
-                            }}
-
-                            let phasePct;
-                            if (targetCount > 0) {{
-                                phasePct = basePct + ((all.length / targetCount) * (maxPhasePct - basePct));
-                            }} else {{
-                                const progressRatio = Math.min(0.9, all.length / (all.length + 30));
-                                phasePct = basePct + (progressRatio * (maxPhasePct - basePct));
-                            }}
-
-                            const overallPct = totalTarget > 0 ? (totalFetched / totalTarget) * 90 + 5 : phasePct;
-                            const displayPct = Math.min(94, Math.round(overallPct));
-                            const msg = totalTarget > 0 
-                                ? `กำลังดึง ${{epLabel}} (${{all.length}} คน) — รวม ${{totalFetched}}/${{totalTarget}} (${{displayPct}}%)`
-                                : `กำลังดึง ${{epLabel}} (${{all.length}} คน) — ${{displayPct}}%`;
-
-                            report(displayPct, totalFetched, totalTarget, ep, msg);
-
-                            if (!j.next_max_id) break;
-                            mx = j.next_max_id;
-                            // Safe humanized delay
-                            const pageDelay = Math.floor(Math.random() * 250) + 350;
-                            await new Promise(res => setTimeout(res, pageDelay));
-                        }}
-                        return all;
-                    }};
-
-                    // Sequential execution with optimized cooldown break
-                    const followingRes = await grab('following', 5, 48, followingTarget);
-                    if (followingRes && followingRes.error) return followingRes;
-                    const following = Array.isArray(followingRes) ? followingRes : [];
-
-                    // Fast and safe cooldown pause between following and followers (400ms - 600ms)
-                    await new Promise(res => setTimeout(res, 400 + Math.random() * 200));
-
-                    const followersRes = await grab('followers', 50, 92, followersTarget);
-                    if (followersRes && followersRes.error) return followersRes;
-                    const followers = Array.isArray(followersRes) ? followersRes : [];
-
-                    report(95, totalFetched, totalTarget, 'compare', 'กำลังวิเคราะห์บัญชีที่ไม่ติดตามกลับ (95%)...');
-
-                    const fSet = new Set(followers.map(u => String(u.pk || u.id)));
-                    const nonFollowers = following.filter(u => !fSet.has(String(u.pk || u.id)));
-                    const mutual = following.filter(u => fSet.has(String(u.pk || u.id)));
-
-                    report(100, totalFetched, totalTarget, 'done', `สแกนสำเร็จ 100% (พบ ${{nonFollowers.length}} คนไม่ฟอลกลับ)`);
-
-                    return {{
-                        my_id: ds,
-                        following_count: following.length,
-                        followers_count: followers.length,
-                        followers: followers.map(u => ({{
-                            id: String(u.pk || u.id),
-                            username: u.username,
-                            full_name: u.full_name || '',
-                            profile_pic_url: u.profile_pic_url || '',
-                            is_verified: !!u.is_verified,
-                            is_private: !!u.is_private
-                        }})),
-                        following: following.map(u => ({{
-                            id: String(u.pk || u.id),
-                            username: u.username,
-                            full_name: u.full_name || '',
-                            profile_pic_url: u.profile_pic_url || '',
-                            is_verified: !!u.is_verified,
-                            is_private: !!u.is_private
-                        }})),
-                        mutual: mutual.map(u => ({{
-                            id: String(u.pk || u.id),
-                            username: u.username,
-                            full_name: u.full_name || '',
-                            profile_pic_url: u.profile_pic_url || '',
-                            is_verified: !!u.is_verified,
-                            is_private: !!u.is_private
-                        }})),
-                        non_followers: nonFollowers.map(u => ({{
-                            id: String(u.pk || u.id),
-                            username: u.username,
-                            full_name: u.full_name || '',
-                            profile_pic_url: u.profile_pic_url || '',
-                            is_verified: !!u.is_verified,
-                            is_private: !!u.is_private
-                        }}))
-                    }};
-                }}
-                """
-                # Use generous timeout of 120s
-                data = worker.page.evaluate(scan_script)
+                data = worker.page.evaluate(SCAN_JS, {"ds": ds_user_id, "maxPages": int(max_pages)})
                 if data and "error" in data:
                     err_msg = data.get("error", "เกิดข้อผิดพลาดในการสแกน")
-                    # Check if SQLite has previous snapshot to fallback gracefully
                     saved_following = self.storage.get_last_scan_snapshot("following")
-                    saved_followers = self.storage.get_last_scan_snapshot("followers")
                     if saved_following:
-                        f_set = {str(u.get("id")) for u in saved_followers}
-                        non_f = [u for u in saved_following if str(u.get("id")) not in f_set]
-                        mutual_f = [u for u in saved_following if str(u.get("id")) in f_set]
-                        fallback_data = {
-                            "following_count": len(saved_following),
-                            "followers_count": len(saved_followers),
-                            "following": saved_following,
-                            "followers": saved_followers,
-                            "mutual": mutual_f,
-                            "non_followers": non_f,
-                            "lost_followers": [],
-                            "is_cached": True
-                        }
-                        with self._lock:
-                            self._cached_scan_data = fallback_data
-                            self._state["scan_summary"] = {
-                                "following_count": len(saved_following),
-                                "followers_count": len(saved_followers),
-                                "mutual_count": len(mutual_f),
-                                "non_followers_count": len(non_f),
-                                "lost_followers_count": 0
-                            }
-                            self._state["scan_has_data"] = True
-                            self._state["is_scanning"] = False
-                            self._state["scan_error"] = f"{err_msg}\n\n💡 โหลดข้อมูลสแกนล่าสุดที่บันทึกไว้ ({len(non_f)} คน) ให้คุณใช้งานต่อได้ทันที"
-                            self._state["scan_progress"] = "โหลดข้อมูลล่าสุดที่บันทึกไว้ในระบบ"
-                            self._state["scan_percent"] = 100
+                        saved_followers = self.storage.get_last_scan_snapshot("followers")
+                        fallback = build_scan_data(saved_following, saved_followers, [], cached=True)
+                        n = len(fallback["non_followers"])
+                        self._publish_scan(
+                            fallback,
+                            error=f"{err_msg}\n\n💡 โหลดข้อมูลสแกนล่าสุดที่บันทึกไว้ ({n} คน) ให้คุณใช้งานต่อได้ทันที",
+                            progress="โหลดข้อมูลล่าสุดที่บันทึกไว้ในระบบ",
+                        )
                     else:
                         self.update_state(
                             is_scanning=False,
@@ -1009,29 +793,10 @@ class API:
                             scan_percent=0
                         )
                 else:
-                    # Diff scan analysis & snapshot persistence
-                    followers_list = data.get("followers", [])
-                    following_list = data.get("following", [])
-                    lost = self.storage.compute_diff(followers_list)
-                    self.storage.save_scan_snapshot("followers", followers_list)
-                    self.storage.save_scan_snapshot("following", following_list)
-                    data["lost_followers"] = lost
-
-                    with self._lock:
-                        self._cached_scan_data = data
-                        self._state["lost_followers_count"] = len(lost)
-                        self._state["scan_summary"] = {
-                            "following_count": data.get("following_count", 0),
-                            "followers_count": data.get("followers_count", 0),
-                            "mutual_count": len(data.get("mutual", [])),
-                            "non_followers_count": len(data.get("non_followers", [])),
-                            "lost_followers_count": len(lost)
-                        }
-                        self._state["scan_has_data"] = True
-                        self._state["is_scanning"] = False
-                        self._state["scan_error"] = None
-                        self._state["scan_percent"] = 100
-                        self._state["scan_progress"] = "สแกนสำเร็จ 100%"
+                    lost = self.storage.compute_diff(data["followers"])
+                    self.storage.save_scan_snapshot("followers", data["followers"])
+                    self.storage.save_scan_snapshot("following", data["following"])
+                    self._publish_scan(build_scan_data(data["following"], data["followers"], lost))
             except Exception as e:
                 self.update_state(
                     is_scanning=False,
