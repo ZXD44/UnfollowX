@@ -112,20 +112,24 @@ python source_code/python_engine/gui_app.py
 python scripts/set_version.py
 
 # อัปเดตเวอร์ชันใหม่ทุกไฟล์อัตโนมัติ
-python scripts/set_version.py 0.0.9
+python scripts/set_version.py 1.0.2
 
 # อัปเดตเวอร์ชันพร้อมคอมไพล์เป็น UnfollowX.exe ใหม่ทันที
-python scripts/set_version.py 0.0.9 --build
+python scripts/set_version.py 1.0.2 --build
 ```
 
 ---
 
 ## ⚙️ ตารางเปรียบเทียบโหมดความเร็ว (Speed Modes)
 
-| โหมดความเร็ว | ระยะเวลาหน่วงต่อบัญชี | ความปลอดภัย | คำแนะนำในการใช้งาน |
+| โหมดความเร็ว (ค่าใน UI) | ระยะเวลาหน่วงต่อบัญชี | ความปลอดภัย | คำแนะนำในการใช้งาน |
 | :---: | :---: | :---: | :--- |
-| 🛡️ **Ultimate Safe** (ค่าเริ่มต้น) | 35 - 65 วินาที + Gaussian Jitter | ปลอดภัยสูงสุด 100% | จำลองพฤติกรรมมนุษย์ พักสายตาอัตโนมัติ 1.5–2.5 นาทีทุก 4–6 คน เลื่อนดูฟีดสร้าง Telemetry ป้องกันถูกระงับบัญชี |
-| ⚖️ **Stealth Balanced** | 25 - 45 วินาที | สูงมาก | สำหรับรอบที่ต้องการความกระชับ แต่ยังคงความปลอดภัยระดับสูง พักสายตาทุก 5–7 คน |
+| ⚡ **Turbo** (`turbo_fast`) | 3.5 - 7.5 วินาที | ⚠️ เสี่ยงสูงสุด | เป็นค่าเริ่มต้นใน UI — ใช้เฉพาะกรณีจำเป็นจริง ๆ ไม่มี micro-break และไม่จำลองการเลื่อนฟีด |
+| 🚀 **Fast** (`fast`) | 8 - 16 วินาที | ⚠️ เสี่ยงสูง | รอบเร่งด่วน ข้าม micro-break และการจำลองฟีดเช่นเดียวกับ Turbo |
+| ⚖️ **Balanced** (`stealth_balanced`) | 18 - 32 วินาที | สูง | พักสายตา 20–45 วินาทีทุก 4–6 คน + จำลองการเลื่อนฟีดสร้าง Telemetry |
+| 🛡️ **Ultimate Safe** (`ultimate_safe`) | 30 - 50 วินาที | ปลอดภัยสูงสุด | แนะนำสำหรับการใช้งานปกติ ดีเลย์จะยืดอัตโนมัติเมื่อ Trust Score ลดลง ร่วมกับ micro-break และการจำลองฟีด |
+
+> ℹ️ ดีเลย์ทุกโหมดสุ่มแบบ Gaussian และปรับตาม Trust Score (Trust ต่ำ = ช้าลงสูงสุด 2 เท่า) ระบบยังบังคับเพดาน 15 คน/รอบ และ 50 คน/24 ชั่วโมงทุกโหมด
 
 ---
 
@@ -239,10 +243,14 @@ python source_code/python_engine/gui_app.py
 
 ## ⚙️ Speed Modes & Safety Thresholds
 
-| Speed Mode | Delay Per Target | Safety Level | Recommended Usage |
+| Speed Mode (UI value) | Delay Per Target | Safety Level | Recommended Usage |
 | :---: | :---: | :---: | :--- |
-| 🛡️ **Ultimate Safe** (Default) | 35 - 65 seconds + Gaussian Jitter | 100% Maximum Safety | Full human emulation, feed browsing simulation, and 1.5–2.5 min micro-breaks. Recommended for all accounts. |
-| ⚖️ **Stealth Balanced** | 25 - 45 seconds | High | Optimized pacing for routine cleanups with 1-2 min micro-breaks every 5–7 accounts. |
+| ⚡ **Turbo** (`turbo_fast`) | 3.5 - 7.5 s | ⚠️ Highest risk | Preselected in the UI — only for unavoidable quick runs; no micro-breaks and no feed simulation. |
+| 🚀 **Fast** (`fast`) | 8 - 16 s | ⚠️ High risk | Quick batches; skips micro-breaks and feed simulation like Turbo. |
+| ⚖️ **Balanced** (`stealth_balanced`) | 18 - 32 s | High | 20–45 s micro-breaks every 4–6 accounts plus feed-scrolling telemetry. |
+| 🛡️ **Ultimate Safe** (`ultimate_safe`) | 30 - 50 s | Maximum | Recommended for normal use; delays stretch automatically as Trust Score drops, with micro-breaks and feed simulation. |
+
+> ℹ️ Every mode uses Gaussian jitter and scales with Trust Score (low trust = up to 2× slower). The 15-per-batch and 50-per-24h caps apply to all modes.
 
 ---
 

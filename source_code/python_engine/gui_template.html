@@ -1013,7 +1013,7 @@
           <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" />
         </svg>
       </div>
-      <h1 class="brand-title">Unfollow<span class="accent">X</span><span class="brand-ver" id="verBadge">v0.0.9</span></h1>
+      <h1 class="brand-title">Unfollow<span class="accent">X</span><span class="brand-ver" id="verBadge">v1.0.2</span></h1>
     </div>
 
     <nav class="steps" aria-label="Workflow">
@@ -1329,6 +1329,7 @@
         toastLangSwitched: "เปลี่ยนเป็นภาษาไทย",
         toastScanStart: "เริ่มสแกน...",
         toastScanSuccess: "สแกนสำเร็จ: ไม่ฟอลกลับ {count} คน",
+        toastSmartSkip: "ข้าม {count} รายชื่อที่เพิ่งเลิกติดตามหรือล้มเหลวซ้ำ (Smart Skip)",
         toastScanError: "สแกนล้มเหลว: {error}",
         toastHistoryCleared: "ล้างประวัติแล้ว",
         toastExportSuccess: "ส่งออกแล้ว: {path}",
@@ -1380,6 +1381,7 @@
         toastLangSwitched: "Switched to English",
         toastScanStart: "Starting scan...",
         toastScanSuccess: "Scan done: {count} non-followers",
+        toastSmartSkip: "Skipped {count} accounts processed recently or failing repeatedly (Smart Skip)",
         toastScanError: "Scan failed: {error}",
         toastHistoryCleared: "History cleared",
         toastExportSuccess: "Exported: {path}",
@@ -1410,6 +1412,7 @@
     let handledUsers = new Set();
     let isPolling = false;
     let scanDataLoaded = false;
+    let lastScanRevision = -1;
     let cachedHistory = [];
     let isPinned = false;
     let soundEnabled = localStorage.getItem("zx_sound_enabled") !== "false";
@@ -1716,6 +1719,8 @@ let pollDelay = 1000;
         manualModeActive = true;
         setPhase("clean");
         showToast("กำลังตรวจสอบและนำเข้ารายชื่อ...", "info");
+        // Failsafe: never leave the UI locked if the worker dies before reporting back.
+        setTimeout(() => { if (isBusy) setLoading(false); }, 60000);
       } catch (err) {
         showToast(String(err && err.message ? err.message : err), "error");
         setLoading(false);
@@ -1952,7 +1957,23 @@ let pollDelay = 1000;
       if (!ok) return;
       handledUsers.clear();
       setExecutingState(true);
-      await window.pywebview.api.request_unfollow_batch([{ id: userId, username: uname }], document.getElementById("speedMode").value);
+      const res = await window.pywebview.api.request_unfollow_batch([{ id: userId, username: uname }], document.getElementById("speedMode").value);
+      if (!res || res.status !== "unfollow_started") await handleBatchStartFailure(res);
+    }
+
+    async function handleBatchStartFailure(res) {
+      setExecutingState(false);
+      setLoading(false);
+      document.getElementById("progressSection").classList.remove("show");
+      const msg = (res && res.error) || (currentLang === "th" ? "ไม่สามารถเริ่มการทำงานได้" : "Could not start the batch");
+      playChime("error");
+      await showModal({
+        title: currentLang === "th" ? "ยังเริ่มการทำงานไม่ได้" : "Cannot start",
+        htmlContent: `<div style="color:#ffb4a8">${esc(msg)}</div>`,
+        confirmText: t("modalOk"),
+        confirmClass: "btn-soft",
+        isAlert: true
+      });
     }
 
     async function unfollowSelected() {
@@ -1976,7 +1997,9 @@ let pollDelay = 1000;
       if (!ok) return;
       handledUsers.clear();
       setExecutingState(true);
-      await window.pywebview.api.request_unfollow_batch(targetList, document.getElementById("speedMode").value);
+      const res = await window.pywebview.api.request_unfollow_batch(targetList, document.getElementById("speedMode").value);
+      if (!res || res.status !== "unfollow_started") await handleBatchStartFailure(res);
+      else if (res.skipped > 0) showToast(t("toastSmartSkip", { count: res.skipped }), "info");
     }
 
     async function stopUnfollow() {
@@ -2020,6 +2043,17 @@ let pollDelay = 1000;
         const st = await window.pywebview.api.get_app_state();
         if (!st) return;
         pollDelay = (st.is_scanning || st.is_unfollowing) ? 400 : 1000;
+
+        // The backend bumps scan_revision whenever its scan dataset changes outside a
+        // normal scan run (e.g. a manual import) — reload the list so it becomes visible.
+        if (typeof st.scan_revision === "number" && st.scan_revision !== lastScanRevision) {
+          const firstSync = lastScanRevision === -1;
+          lastScanRevision = st.scan_revision;
+          if (!firstSync && st.scan_has_data && !st.is_scanning && !st.is_unfollowing) {
+            scanDataLoaded = false;
+            setLoading(false);
+          }
+        }
 
         const dot = document.getElementById("liveDot");
         if (st.logged_in) {

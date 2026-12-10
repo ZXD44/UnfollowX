@@ -13,6 +13,8 @@ dist/
 # Playwright, SQLite & Runtime Outputs
 .profile_data/
 browser_profile/
+ms-playwright/
+.pytest_cache/
 *.log
 *.db
 *.db-wal

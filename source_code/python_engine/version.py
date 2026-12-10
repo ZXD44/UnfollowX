@@ -3,7 +3,7 @@
 UnfollowX PRO — Single Source of Truth for Version Information
 """
 
-VERSION = "0.0.9"
+VERSION = "1.0.2"
 APP_NAME = "UnfollowX PRO"
 AUTHOR = "ZXD44"
 COMPANY = "ZXD44"

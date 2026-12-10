@@ -55,6 +55,10 @@ logger.info("==================================================")
 if getattr(sys, "frozen", False):
     RESOURCE_DIR = sys._MEIPASS
     BASE_DIR = os.path.dirname(sys.executable)
+    # Point Playwright at the Chromium bundled inside the EXE (must be set before it starts).
+    _bundled_browsers = os.path.join(RESOURCE_DIR, "ms-playwright")
+    if os.path.isdir(_bundled_browsers):
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = _bundled_browsers
 else:
     RESOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
     BASE_DIR = RESOURCE_DIR
@@ -102,18 +106,36 @@ def scan_summary(data):
     }
 
 
-def find_chrome():
-    candidates = [
+def find_browser():
+    """Locate a Chromium-based browser to drive.
+
+    A standalone EXE does not ship Playwright's bundled Chromium, so Chrome is tried
+    first and Edge (preinstalled on every Windows 10/11 machine) is the fallback.
+    """
+    chrome_candidates = [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
         os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
         os.path.expandvars(r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe"),
         os.path.expandvars(r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe"),
     ]
-    for c in candidates:
+    for c in chrome_candidates:
         if os.path.exists(c):
-            return c
-    return None
+            return {"executable_path": c}
+
+    edge_candidates = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"),
+        os.path.expandvars(r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    for c in edge_candidates:
+        if os.path.exists(c):
+            logger.info("Chrome not found — falling back to Microsoft Edge: %s", c)
+            return {"executable_path": c}
+
+    logger.warning("No Chrome/Edge found — trying Playwright bundled Chromium")
+    return {}
 
 
 class BrowserWorker:
@@ -139,7 +161,7 @@ class BrowserWorker:
             if not self.pw:
                 self.pw = sync_playwright().start()
 
-            chrome_exe = find_chrome()
+            browser_exe = find_browser()
             kwargs = dict(
                 user_data_dir=PROFILE_DIR,
                 headless=False,
@@ -155,8 +177,7 @@ class BrowserWorker:
                 ],
                 no_viewport=True,
             )
-            if chrome_exe:
-                kwargs["executable_path"] = chrome_exe
+            kwargs.update(browser_exe)
 
             self.browser = self.pw.chromium.launch_persistent_context(**kwargs)
             try:
@@ -201,7 +222,14 @@ class BrowserWorker:
             self.api.update_state(browser_ready=True, error=None)
         except Exception as e:
             self.is_ready = False
-            self.api.update_state(browser_ready=False, error=str(e))
+            hint = ""
+            if not find_browser():
+                hint = (
+                    "\n\n• ไม่พบเบราว์เซอร์ Chrome หรือ Edge ในเครื่อง\n"
+                    "• กรุณาติดตั้ง Google Chrome หรือ Microsoft Edge แล้วเปิดโปรแกรมใหม่อีกครั้ง"
+                )
+            logger.error("Browser launch failed: %s", e)
+            self.api.update_state(browser_ready=False, error=f"เปิดเบราว์เซอร์ไม่สำเร็จ: {e}{hint}")
 
     def _run_loop(self):
         self._init_browser()
@@ -302,7 +330,8 @@ class API:
             "queue_stats": {"pending": 0, "completed": 0, "failed": 0, "total": 0},
             "cooldown_remaining": 0,
             "is_warmup": False,
-            "lost_followers_count": 0
+            "lost_followers_count": 0,
+            "scan_revision": 0
         }
         self._cached_scan_data = None
         self._db_cache = {"daily_count": 0, "queue_stats": {"pending": 0, "completed": 0, "failed": 0, "total": 0}}
@@ -331,6 +360,7 @@ class API:
             self._state["scan_summary"] = scan_summary(data)
             self._state["lost_followers_count"] = len(data["lost_followers"])
             self._state["scan_has_data"] = True
+            self._state["scan_revision"] = int(self._state.get("scan_revision", 0)) + 1
             if not keep_idle:
                 self._state["is_scanning"] = False
                 self._state["scan_error"] = error
@@ -471,7 +501,7 @@ class API:
         count = self.storage.sync_whitelist(items)
         return {"status": "ok", "count": count}
 
-    def resume_pending_queue(self, speed_mode="turbo_fast"):
+    def resume_pending_queue(self, speed_mode="ultimate_safe"):
         """Resume any unfinished unfollow queue items directly from persistent SQLite storage."""
         pending = self.storage.get_pending_queue(50)
         if not pending:
@@ -607,34 +637,53 @@ class API:
                         break
                     worker.page.goto(f"https://www.instagram.com/{uname}/", wait_until="domcontentloaded", timeout=20000)
                     time.sleep(random.uniform(0.8, 1.5))
-                    
-                    data = worker.page.evaluate("""() => {
+
+                    # Resolve the real numeric pk so the unfollow API works for manual targets
+                    data = worker.page.evaluate("""async (uname) => {
+                        try {
+                            const r = await fetch('/api/v1/users/web_profile_info/?username=' + encodeURIComponent(uname), {
+                                credentials: 'include',
+                                headers: { 'x-ig-app-id': '936619743392459' }
+                            });
+                            if (r.ok) {
+                                const j = await r.json();
+                                const u = j && j.data && j.data.user;
+                                if (u && u.id) {
+                                    return {
+                                        id: String(u.id),
+                                        username: u.username || uname,
+                                        full_name: u.full_name || '',
+                                        profile_pic_url: u.profile_pic_url || '',
+                                        is_verified: !!u.is_verified,
+                                        is_private: !!u.is_private,
+                                        is_following: !!(u.friendship_status && u.friendship_status.following)
+                                    };
+                                }
+                            }
+                        } catch (e) {}
+
                         const buttons = Array.from(document.querySelectorAll('header button, header div[role="button"]'));
                         const texts = buttons.map(b => (b.innerText || b.textContent || '').trim().toLowerCase());
                         const isFollowing = texts.some(t => ['following', 'กำลังติดตาม', 'requested', 'ส่งคำขอแล้ว'].some(k => t.includes(k)));
-                        
                         const img = document.querySelector('header img');
-                        const pic = img ? img.src : '';
-                        
                         const titleEl = document.querySelector('header section span, header h1, header h2');
-                        const fullName = titleEl ? (titleEl.innerText || titleEl.textContent || '').trim() : '';
-                        const isVerified = !!document.querySelector('header svg[aria-label*="Verified"], header svg[aria-label*="ยืนยันแล้ว"]');
-                        
                         return {
-                            is_following: isFollowing,
-                            profile_pic_url: pic,
-                            full_name: fullName,
-                            is_verified: isVerified
+                            id: '',
+                            full_name: titleEl ? (titleEl.innerText || titleEl.textContent || '').trim() : '',
+                            profile_pic_url: img ? img.src : '',
+                            is_verified: !!document.querySelector('header svg[aria-label*="Verified"], header svg[aria-label*="ยืนยันแล้ว"]'),
+                            is_following: isFollowing
                         };
-                    }""")
-                    
+                    }""", uname)
+
                     results.append({
-                        "id": str(random.randint(10000000000, 99999999999)),
+                        # DOM fallback has no id — API unfollow degrades to the UI path for those
+                        "id": str(data.get("id") or random.randint(10000000000, 99999999999)),
                         "username": uname,
                         "full_name": data.get("full_name") or uname,
                         "profile_pic_url": data.get("profile_pic_url", ""),
                         "is_verified": bool(data.get("is_verified")),
-                        "is_private": False,
+                        "is_private": bool(data.get("is_private")),
                         "is_following": bool(data.get("is_following", True))
                     })
                 except Exception as e:
@@ -674,6 +723,7 @@ class API:
                 self._state["scan_error"] = None
                 self._state["scan_progress"] = f"เพิ่มรายชื่อด้วยตนเองสำเร็จ ({len(results)} คน)"
                 self._state["scan_percent"] = 100
+                self._state["scan_revision"] = int(self._state.get("scan_revision", 0)) + 1
 
         self._worker.dispatch_async(_task)
         return {"status": "started", "count": len(lines)}
@@ -719,13 +769,14 @@ class API:
             return False
 
     def clear_history(self):
-        """Clear audit history log."""
+        """Clear the persistent SQLite audit history."""
         try:
-            h_file = os.path.join(APPDATA_DIR, "unfollow_history.json")
-            if os.path.exists(h_file):
-                os.remove(h_file)
+            self.storage.clear_history()
+            self._db_dirty = True
+            logger.info("Unfollow audit history cleared by user")
             return {"success": True}
         except Exception as e:
+            logger.error("Failed to clear history: %s", e)
             return {"success": False, "error": str(e)}
 
     def request_scan(self, max_pages=200):
@@ -828,6 +879,7 @@ class API:
             }
 
         # Filter targets with Smart Skip (skip processed in 7 days or repeatedly failed)
+        requested_count = len(targets)
         filtered_targets = []
         for t in targets:
             uid = str(t.get("id") or "").strip()
@@ -846,6 +898,8 @@ class API:
                 "status": "all_skipped",
                 "error": "รายชื่อที่เลือกทั้งหมดถูกข้ามโดย Smart Skip (เนื่องจากเพิ่งเลิกติดตามไปแล้วใน 7 วัน หรือล้มเหลวซ้ำ)"
             }
+
+        smart_skipped = max(0, requested_count - len(filtered_targets))
 
         # Hard safety cap: maximum 15 accounts per batch session (or 5 if warmup)
         batch_cap = 5 if is_warmup else 15
@@ -1015,7 +1069,12 @@ class API:
                 )
 
         self._worker.dispatch_async(_unfollow_worker)
-        return {"status": "unfollow_started"}
+        return {
+            "status": "unfollow_started",
+            "requested": requested_count,
+            "queued": len(targets),
+            "skipped": smart_skipped,
+        }
 
     def stop_unfollow(self):
         self._worker.abort_flag = True

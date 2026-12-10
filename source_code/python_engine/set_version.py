@@ -25,6 +25,16 @@ VERSION_PY = os.path.join(ENGINE_DIR, "version.py")
 VERSION_INFO_TXT = os.path.join(ENGINE_DIR, "version_info.txt")
 HOW_TO_USE_TXT = os.path.join(ROOT_DIR, "HOW_TO_USE.txt")
 AGENT_README = os.path.join(ROOT_DIR, ".agent", "README.md")
+README_FILES = [
+    os.path.join(ROOT_DIR, "README.md"),
+    os.path.join(ROOT_DIR, "source_code", "README.md"),
+]
+HTML_TEMPLATE = os.path.join(ENGINE_DIR, "gui_template.html")
+DOC_EXAMPLE_FILES = [
+    os.path.join(ROOT_DIR, ".agent", "GUIDE.md"),
+    os.path.join(ROOT_DIR, ".agent", "WORKFLOW.md"),
+    os.path.join(ROOT_DIR, "scripts", "instant_diff.py"),
+]
 SPEC_FILE = os.path.join(ENGINE_DIR, "build_gui_exe.spec")
 DIST_EXE = os.path.join(ENGINE_DIR, "dist", "UnfollowX.exe")
 ROOT_EXE = os.path.join(ROOT_DIR, "UnfollowX.exe")
@@ -116,6 +126,44 @@ def update_agent_docs(ver_str):
     with open(AGENT_README, "w", encoding="utf-8") as f:
         f.write(new_content)
     print(f"  [✓] Updated: {AGENT_README}")
+
+
+def update_readmes(ver_str):
+    for path in README_FILES:
+        if not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        new_content = re.sub(r"UnfollowX PRO v\d+\.\d+\.\d+", f"UnfollowX PRO v{ver_str}", content)
+        new_content = re.sub(r"Version-\d+\.\d+\.\d+-", f"Version-{ver_str}-", new_content)
+        if new_content != content:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new_content)
+            print(f"  [✓] Updated: {path}")
+
+
+def update_ui_and_doc_examples(ver_str):
+    """Keep the UI version badge and the CLI examples quoted in the docs in sync."""
+    if os.path.exists(HTML_TEMPLATE):
+        with open(HTML_TEMPLATE, "r", encoding="utf-8") as f:
+            content = f.read()
+        new_content = re.sub(r'(id="verBadge">v)\d+\.\d+\.\d+', rf"\g<1>{ver_str}", content)
+        if new_content != content:
+            with open(HTML_TEMPLATE, "w", encoding="utf-8") as f:
+                f.write(new_content)
+            print(f"  [✓] Updated: {HTML_TEMPLATE}")
+
+    for path in DOC_EXAMPLE_FILES + README_FILES:
+        if not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        new_content = re.sub(r"set_version\.py \d+\.\d+\.\d+", f"set_version.py {ver_str}", content)
+        new_content = re.sub(r"v\d+\.\d+\.\d+", f"v{ver_str}", new_content)
+        if new_content != content:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new_content)
+            print(f"  [✓] Updated: {path}")
 
 
 def run_build():
@@ -303,6 +351,8 @@ def main():
     update_version_info(new_version)
     update_how_to_use(new_version)
     update_agent_docs(new_version)
+    update_readmes(new_version)
+    update_ui_and_doc_examples(new_version)
 
     print(f"\n[✓] Version synchronization complete -> {new_version}")
 

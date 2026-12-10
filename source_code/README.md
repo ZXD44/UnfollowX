@@ -1,9 +1,9 @@
-# 🚀 UnfollowX PRO v0.0.9 — By ZXD44
+# 🚀 UnfollowX PRO v1.0.2 — By ZXD44
 
 > **เครื่องมือตรวจสอบและเลิกติดตามผู้ที่ไม่ติดตามกลับบน Instagram อัตโนมัติ ปลอดภัย 100% ด้วย Python Engine + Playwright + PyWebView**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE)
-[![Version](https://img.shields.io/badge/Version-0.0.9-purple.svg)](python_engine/version.py)
+[![Version](https://img.shields.io/badge/Version-1.0.2-purple.svg)](python_engine/version.py)
 [![Author](https://img.shields.io/badge/Creator-ZXD44-f43f5e.svg)](https://github.com/ZXD44)
 [![GitHub](https://img.shields.io/badge/GitHub-ZXD44%2FUnfollowX-indigo.svg)](https://github.com/ZXD44/UnfollowX)
 
@@ -65,7 +65,7 @@ python source_code\python_engine\gui_app.py
 ใช้เครื่องมือ `scripts/set_version.py` ได้ทันที:
 ```powershell
 # ซิงค์เวอร์ชันทุกไฟล์ และสั่ง Compile เป็น UnfollowX.exe อัตโนมัติ:
-python scripts/set_version.py 0.0.9 --build
+python scripts/set_version.py 1.0.2 --build
 ```
 *ระบบจะอัปเดตทั้งโค้ด, metadata, หน้า UI, และเอกสาร พร้อมคอมไพล์และวางไฟล์ `UnfollowX.exe` ไว้ที่โฟลเดอร์หลักให้โดยอัตโนมัติ*
 

@@ -36,7 +36,23 @@ OUTPUT_FILE_WORKSPACE = os.path.join(ROOT_DIR, "NON_FOLLOWERS_FOUND.txt")
 DESKTOP_DIR = os.path.join(os.path.expanduser("~"), "Desktop")
 OUTPUT_FILE_DESKTOP = os.path.join(DESKTOP_DIR, "NON_FOLLOWERS_FOUND.txt")
 
-CHECK_INTERVAL_SECONDS = 90  # Check every 1.5 minutes (accelerated)
+CHECK_INTERVAL_SECONDS = 90  # Check every 90 seconds
+
+
+def find_browser():
+    """Chrome first, then Edge, then Playwright's bundled Chromium (same order as the GUI)."""
+    candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return None
 
 
 def check_and_scan():
@@ -44,11 +60,15 @@ def check_and_scan():
     print(f"[{timestamp}] Checking Instagram friendship endpoint cooldown status...")
 
     with sync_playwright() as p:
-        browser = p.chromium.launch_persistent_context(
+        launch_kwargs = dict(
             user_data_dir=PROFILE_DIR,
             headless=True,
             args=["--disable-blink-features=AutomationControlled"]
         )
+        browser_exe = find_browser()
+        if browser_exe:
+            launch_kwargs["executable_path"] = browser_exe
+        browser = p.chromium.launch_persistent_context(**launch_kwargs)
         page = browser.pages[0] if browser.pages else browser.new_page()
 
         try:
@@ -228,7 +248,7 @@ def run_watcher(single_run=False):
     print("=" * 60)
     print("  UnfollowX Cooldown Monitor & Non-Followers Watcher")
     print(f"  Target: %LOCALAPPDATA%\\ZXD44-IG-Cleaner")
-    print(f"  Check Interval: {CHECK_INTERVAL_SECONDS // 60} Minutes")
+    print(f"  Check Interval: {CHECK_INTERVAL_SECONDS} seconds ({CHECK_INTERVAL_SECONDS / 60:.1f} minutes)")
     print("=" * 60)
 
     while True:

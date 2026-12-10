@@ -45,10 +45,10 @@ The project provides a single-source-of-truth version management tool `scripts/s
 python scripts/set_version.py
 
 # Update version across all config files (version.py, version_info.txt, docs)
-python scripts/set_version.py 0.0.9
+python scripts/set_version.py 1.0.2
 
 # Update version AND compile new UnfollowX.exe in one command
-python scripts/set_version.py 0.0.9 --build
+python scripts/set_version.py 1.0.2 --build
 ```
 
 ### 2.3 Automation & Utility Scripts (`scripts/`)
@@ -107,7 +107,7 @@ Copy-Item "dist\UnfollowX.exe" "..\..\UnfollowX.exe" -Force
 ### Issue 2: Action Blocked / Challenge Required on Instagram
 - **Cause**: Unfollowing too fast or exceeding Instagram's heuristic spam thresholds.
 - **Remedy**:
-  1. UnfollowX v0.0.5's Circuit Breaker halts immediately upon detection.
+  1. UnfollowX v1.0.2's Circuit Breaker halts immediately upon detection.
   2. Inspect `%LOCALAPPDATA%\ZXD44-IG-Cleaner\unfollowx_audit.log` to see the exact trigger.
   3. If account is locked, **use the Instagram Mobile App on 4G/5G** to verify email/SMS and reset password (do not use desktop web to avoid the Facebook 500 error).
   4. Wait 24-48 hours before resuming any automation to allow trust scores to normalize.

@@ -287,6 +287,15 @@ class StorageManager:
             row = cursor.fetchone()
             return row["cnt"] if row else 0
 
+    def clear_history(self):
+        """Delete every persisted audit/history row."""
+        with self._connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM unfollow_history")
+            count = cursor.rowcount
+            conn.commit()
+            return count
+
     def get_audit_history(self, limit=500):
         with self._connection() as conn:
             cursor = conn.cursor()

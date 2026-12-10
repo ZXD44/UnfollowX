@@ -90,13 +90,13 @@ The project uses a complete 1-command automation pipeline [scripts/set_version.p
 
 ```powershell
 # Complete 1-Command Automated Pipeline (Bump + Build + Push + GitHub Release + Asset Upload):
-python scripts/set_version.py 0.0.9 --build --release
+python scripts/set_version.py 1.0.2 --build --release
 ```
 
 **What this single command executes end-to-end:**
 1. **Version Synchronization**: Updates `version.py`, `version_info.txt`, `HOW_TO_USE.txt`, and `.agent/README.md`.
 2. **EXE Compilation**: Compiles `UnfollowX.exe` with Windows PE metadata and copies to root.
-3. **Git Commit & Tag**: Commits under `ZXD44 <zxd44@users.noreply.github.com>` and tags `v0.0.9`.
+3. **Git Commit & Tag**: Commits under `ZXD44 <zxd44@users.noreply.github.com>` and tags `v1.0.2`.
 4. **Push to GitHub**: Pushes commit and tag to `https://github.com/ZXD44/UnfollowX.git`.
 5. **Publish GitHub Release**: Calls GitHub API to create/update release on `https://github.com/ZXD44/UnfollowX/releases` with beautiful bilingual release notes.
 6. **Upload Binary Asset**: Uploads `UnfollowX.exe` directly to the release assets.
@@ -110,14 +110,14 @@ To release a new version to [https://github.com/ZXD44/UnfollowX/releases](https:
 1. **Commit and Tag**:
    ```powershell
    git add .
-   git commit -m "feat: release version v0.0.2"
-   git tag -a v0.0.2 -m "UnfollowX PRO v0.0.2"
+   git commit -m "feat: release version v1.0.2"
+   git tag -a v1.0.2 -m "UnfollowX PRO v1.0.2"
    git push origin main --tags
    ```
 2. **Publish Release & Upload Executable**:
    - Go to: `https://github.com/ZXD44/UnfollowX/releases/new`
-   - Select Tag `v0.0.2`.
-   - Title: `UnfollowX PRO v0.0.2 — [Release Highlights]`
+   - Select Tag `v1.0.2`.
+   - Title: `UnfollowX PRO v1.0.2 — [Release Highlights]`
    - Attach binary asset: Drag & drop `UnfollowX.exe` (~51 MB).
    - Write bilingual release notes using the standard template below.
 
