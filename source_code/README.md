@@ -1,82 +1,46 @@
-# 🚀 UnfollowX PRO v1.0.2 — By ZXD44
+# ซอร์ส UnfollowX PRO
 
-> **เครื่องมือตรวจสอบและเลิกติดตามผู้ที่ไม่ติดตามกลับบน Instagram อัตโนมัติ ปลอดภัย 100% ด้วย Python Engine + Playwright + PyWebView**
+ใช้ Python 3.10 ขึ้นไปบน Windows พร้อม WebView2 คำสั่งด้านล่างรันจากโฟลเดอร์หลักของโครงการ ทดสอบบิลด์นี้ด้วย Python 3.14 บน Windows 11
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE)
-[![Version](https://img.shields.io/badge/Version-1.0.2-purple.svg)](python_engine/version.py)
-[![Author](https://img.shields.io/badge/Creator-ZXD44-f43f5e.svg)](https://github.com/ZXD44)
-[![GitHub](https://img.shields.io/badge/GitHub-ZXD44%2FUnfollowX-indigo.svg)](https://github.com/ZXD44/UnfollowX)
+## โครงสร้าง
 
----
+| ตำแหน่งใน `source_code/python_engine/` | หน้าที่ |
+| --- | --- |
+| `gui_app.py` | เปิดหน้าต่าง เชื่อม JavaScript กับ Python และจัดคิวงานเบราว์เซอร์ |
+| `ui/index.html`, `ui/styles.css` | หน้าจอและการจัดวางตามขนาดหน้าต่าง |
+| `ui/app.js`, `ui/i18n.js`, `ui/icons.js` | การโต้ตอบ ข้อความไทยและอังกฤษ และไอคอน |
+| `ui/art/` | ภาพวาฬ ฉากทะเล และโลโก้ SVG |
+| `reports.py` | เปรียบเทียบไฟล์ ZIP/JSON และสร้างรายงาน |
+| `storage_manager.py` | SQLite เก็บบัญชีที่ป้องกัน คิว ประวัติ โควตา และผลสแกน |
+| `scan.js`, `safety_engine.py`, `notifier.py` | งานสแกน ข้อจำกัด การแจ้งเตือน |
+| `app.ico`, `version.py`, `version_info.txt`, `build_gui_exe.spec` | ไอคอน เวอร์ชัน และการบิลด์ Windows |
+| `tests/` | เทสต์ Python และหน้าจอด้วยข้อมูลจำลอง |
 
-## 📂 โครงสร้างแฟ้มไฟล์โปรเจกต์ (Project Structure)
+## Run from source
 
-```
-UnfollowX/
-├── UnfollowX.exe                      # 🚀 โปรแกรมหลักพร้อมใช้งานทันที (Standalone Windows Executable)
-├── HOW_TO_USE.txt                     # 📖 คู่มือวิธีใช้งานฉบับย่อสำหรับผู้ใช้ทั่วไป
-├── README.md                          # 📖 คู่มือหลักโปรเจกต์ (ไทย & อังกฤษ)
-├── LICENSE                            # MIT License
-├── .gitignore                         # ไฟล์ตัดขยะและแคชออกจากการเก็บไฟล์
-├── scripts/                           # 🛠️ โฟลเดอร์สคริปต์เสริมและเครื่องมืออัตโนมัติ
-│   ├── README.md                      # เอกสารคู่มือการใช้งานสคริปต์
-│   ├── watch_cooldown.py              # 🛰️ สคริปต์เฝ้าระวัง Cooldown อัตโนมัติ (ทุก 90s)
-│   ├── instant_diff.py                # ⚡ เครื่องมือเทียบไฟล์ Data Export ZIP/JSON ใน 0.01s
-│   ├── check_candidates.py            # ตรวจสอบสถานะการติดตามของบัญชีเป้าหมาย
-│   └── set_version.py                 # เครื่องมือจัดการเวอร์ชันและสั่ง Build อัตโนมัติใน 1 คำสั่ง
-├── .agent/                            # 🤖 เอกสารเชิงลึกสำหรับ Agent และ Developers
-│   ├── README.md                      # สารบัญเอกสาร
-│   ├── RULES.md                       # กฎเหล็กด้านความปลอดภัย (JS Bridge, Threading, Rate Limits)
-│   ├── ARCHITECTURE.md                # แผนผังสถาปัตยกรรมระบบ, Workflows, Schemas
-│   ├── WORKFLOW.md                    # ขั้นตอนการทำงานและ SOPs
-│   └── GUIDE.md                       # คู่มือการพัฒนา, การทดสอบ, และการแก้ปัญหา
-└── source_code/                       # 💻 โค้ดต้นฉบับทั้งหมด
-    ├── LICENSE                        # MIT License
-    ├── README.md                      # เอกสารนี้
-    └── python_engine/
-        ├── gui_app.py                 # ตัวควบคุมหลัก (Playwright + PyWebView Native Bridge)
-        ├── gui_template.html          # หน้ากาก Obsidian Dark Glassmorphic UI (Impeccable Style)
-        ├── storage_manager.py         # จัดการ Persistent Queue และ SQLite Database (unfollowx.db)
-        ├── safety_engine.py           # คำนวณ Trust Score, Rate Limit และ Watchdog Heuristics
-        ├── notifier.py                # ระบบยิง Windows Native Toast Notification
-        ├── version.py                 # Single Source of Truth สำหรับเลขเวอร์ชัน
-        ├── version_info.txt           # Windows Executable FileVersion Metadata
-        ├── set_version.py             # สคริปต์ Engine สำหรับซิงค์เวอร์ชัน
-        ├── build_gui_exe.spec         # คอนฟิก PyInstaller Spec สำหรับคอมไพล์
-        └── requirements.txt           # รายการไลบรารีที่จำเป็น
-```
-
----
-
-## 🛠️ วิธีการพัฒนาและบิลด์ (Development & Build)
-
-### 1. ติดตั้ง Dependencies (ทำครั้งแรกครั้งเดียว)
 ```powershell
-pip install -r source_code\python_engine\requirements.txt
-playwright install chromium
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r source_code\python_engine\requirements.txt pytest pyinstaller
+.\.venv\Scripts\python.exe source_code\python_engine\gui_app.py
 ```
 
-### 2. รันโปรแกรมในโหมดทดสอบ (Development Mode)
+## Test
+
+The UI tests use a local headless Chromium shell in the engine's `ms-playwright` folder when present. Otherwise install the test browser once.
+
 ```powershell
-python source_code\python_engine\gui_app.py
+.\.venv\Scripts\python.exe -m playwright install chromium --only-shell
+.\.venv\Scripts\python.exe -m pytest -q source_code\python_engine\tests
 ```
 
-### 3. การอัปเดตเวอร์ชันและ Build EXE ใหม่
-ใช้เครื่องมือ `scripts/set_version.py` ได้ทันที:
+Each browser test uses an isolated context and a synthetic bridge. The Python tests use temporary SQLite databases.
+
+## Local Windows build
+
 ```powershell
-# ซิงค์เวอร์ชันทุกไฟล์ และสั่ง Compile เป็น UnfollowX.exe อัตโนมัติ:
-python scripts/set_version.py 1.0.2 --build
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm source_code\python_engine\build_gui_exe.spec
 ```
-*ระบบจะอัปเดตทั้งโค้ด, metadata, หน้า UI, และเอกสาร พร้อมคอมไพล์และวางไฟล์ `UnfollowX.exe` ไว้ที่โฟลเดอร์หลักให้โดยอัตโนมัติ*
 
----
+The output is `dist/UnfollowX.exe`. The default package uses an installed Chrome or Edge. For a portable build, install matching full Chromium under `source_code/python_engine/ms-playwright` and set `$env:UNFOLLOWX_BUNDLE_CHROMIUM = "1"` before building.
 
-## 🛡️ สถาปัตยกรรมและความปลอดภัย (Core Safety Highlights)
-
-1. **JS Bridge Recurse-Proof Architecture**: ป้องกัน WinForms `.NET` recursive inspection trap ด้วยการ prefix ตัวแปรภายในด้วย `_` 100% ทำให้แอปตอบสนองลื่นไหล ไม่มีอาการ "Not Responding"
-2. **Win32 Native Window Pinning**: ระบบ Always-on-Top (📌) ผ่าน Win32 API `SetWindowPos` ปลอดภัยข้ามเธรด
-3. **Sequential In-Session API**: ดึง Following และ Followers แบบเรียงลำดับพร้อม Progress % แบบเรียลไทม์
-4. **Adaptive Rate Limiting & Cooldown**: Unfollow ผ่าน `friendships/destroy` + verify `friendships/show`, Gaussian delay 35–65s, micro-break ทุก 4–6 คน, หยุดอัตโนมัติเมื่อ fail ติดกัน 3 ครั้ง
-5. **Manual Mode & 1-Click Profile Jump**: จัดการรายชื่อด้วยตนเอง เพิ่มและตรวจสอบ Username โดยตรง และคลิกเปิดหน้าโปรไฟล์ในเบราว์เซอร์จริงเพื่อกดยกเลิกการติดตามเองได้ 1-Click ทันที แม้ติด Cooldown สแกน
-6. **Automated Cooldown Watcher Daemon**: สคริปต์ `scripts/watch_cooldown.py` เฝ้าตรวจจับ Cooldown 302/Spam ในเบื้องหลัง เมื่อปลดล็อกจะสแกนและสรุปรายชื่อลงไฟล์บน Desktop พร้อมยิง Toast Notification ทันที
-7. **Instant Data Export Diff**: สคริปต์ `scripts/instant_diff.py` เทียบไฟล์ข้อมูลจาก Instagram Export ใน 0.01 วินาที 100% Offline ปลอดภัย ไม่เสี่ยงโดนบล็อก
+For versioned builds, `python scripts/set_version.py 1.1.0 --build` synchronizes metadata and copies the EXE to the project root. The UI reads its version from Python.

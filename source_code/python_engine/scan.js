@@ -59,7 +59,7 @@ async ({ ds, maxPages }) => {
         try {
           const e = JSON.parse(text);
           if (e.message === 'feedback_required' || e.is_spam || e.feedback_title) {
-            return { error: '🛡️ Instagram จำกัดความถี่ชั่วคราว (Action Block)\n\n• แนะนำพักการสแกน 1–2 ชั่วโมง หรือเปิด Instagram เพื่อกดยืนยันปุ่มแจ้งเตือน\n• บัญชีของคุณยังปลอดภัย ไม่ถูกแบน' };
+            return { error: '🛡️ Instagram จำกัดความถี่ชั่วคราว (Action Block)\n\n• แนะนำพักการสแกน 1–2 ชั่วโมง หรือเปิด Instagram เพื่อกดยืนยันปุ่มแจ้งเตือน' };
           }
         } catch (e) {}
         return { error: '⚠️ Instagram แจ้งจำกัดความถี่ (HTTP ' + r.status + ') กรุณารอสักครู่' };
@@ -73,7 +73,10 @@ async ({ ds, maxPages }) => {
       try { j = JSON.parse(text); }
       catch (e) { return { error: '⚠️ ไม่สามารถอ่านข้อมูล JSON จาก Instagram ได้ กรุณารีเฟรชเซสชัน' }; }
 
-      if (j.users && j.users.length) {
+      if (!r.ok || !Array.isArray(j?.users) || j.status === 'fail') {
+        return { error: 'ข้อมูลไม่ครบ จึงเก็บผลสแกนเดิมไว้' };
+      }
+      if (j.users.length) {
         for (const u of j.users) all.push(slim(u));
         totalFetched += j.users.length;
       }
@@ -86,11 +89,12 @@ async ({ ds, maxPages }) => {
           ? `กำลังดึง ${label} (${all.length} คน) — รวม ${totalFetched}/${totalTarget} (${Math.round(pct)}%)`
           : `กำลังดึง ${label} (${all.length} คน) — ${Math.round(pct)}%`);
 
-      if (!j.next_max_id) break;
+      if (!j.next_max_id) return all;
+      if (i + 1 >= maxPages) break;
       mx = j.next_max_id;
       await sleep(350 + Math.random() * 250);
     }
-    return all;
+    return { error: 'สแกนไม่ครบทุกหน้า จึงเก็บผลสแกนเดิมไว้' };
   };
 
   const following = await grab('following');

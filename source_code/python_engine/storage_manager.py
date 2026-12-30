@@ -4,10 +4,7 @@ SQLite-backed persistent queue, history, daily metrics, and diff snapshots.
 Explicit context-manager for auto-closing connections cleanly on Windows.
 """
 
-import os
 import sqlite3
-import json
-import time
 from datetime import datetime, timedelta
 from contextlib import contextmanager
 
@@ -61,6 +58,10 @@ class StorageManager:
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_history_user_id ON unfollow_history(user_id)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_history_timestamp ON unfollow_history(timestamp)")
 
+            # Clearing the visible history must not reset the rolling quota.
+            cursor.execute("CREATE TABLE IF NOT EXISTS cleared_quota (timestamp TIMESTAMP NOT NULL)")
+            cursor.execute("DELETE FROM cleared_quota WHERE timestamp < datetime('now', 'localtime', '-24 hours')")
+
             # 3. Follower / Following Snapshots for Diff Scan
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS scan_snapshots (
@@ -74,6 +75,11 @@ class StorageManager:
                 )
             """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_snapshot_type_uid ON scan_snapshots(snapshot_type, user_id)")
+
+            columns = {row["name"] for row in cursor.execute("PRAGMA table_info(scan_snapshots)")}
+            for column in ("is_private", "is_verified"):
+                if column not in columns:
+                    cursor.execute(f"ALTER TABLE scan_snapshots ADD COLUMN {column} INTEGER DEFAULT 0")
 
             # 4. Safety Metrics & Cooldown
             cursor.execute("""
@@ -97,6 +103,7 @@ class StorageManager:
             """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_whitelist_username ON whitelist(username)")
 
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_whitelist_nocase ON whitelist(username COLLATE NOCASE)")
             conn.commit()
 
     # --- Queue Operations ---
@@ -112,13 +119,15 @@ class StorageManager:
                     continue
                 cursor.execute("""
                     INSERT OR IGNORE INTO unfollow_queue (id, username, full_name, avatar_url, is_verified, status)
-                    VALUES (?, ?, ?, ?, ?, 'pending')
+                    SELECT ?, ?, ?, ?, ?, 'pending' WHERE NOT EXISTS (
+                        SELECT 1 FROM whitelist WHERE user_id = ? OR username = ? COLLATE NOCASE
+                    )
                 """, (
                     u_id,
                     u_name,
                     t.get("full_name", ""),
                     t.get("avatar_url", ""),
-                    1 if t.get("is_verified") else 0
+                    1 if t.get("is_verified") else 0, u_id, u_name
                 ))
                 if cursor.rowcount > 0:
                     added += 1
@@ -136,6 +145,14 @@ class StorageManager:
                 LIMIT ?
             """, (limit,))
             return [dict(row) for row in cursor.fetchall()]
+
+    def get_review_queue(self):
+        with self._connection() as conn:
+            return [dict(row) for row in conn.execute("""
+                SELECT id, username, full_name, avatar_url, is_verified, status
+                FROM unfollow_queue WHERE status IN ('pending', 'failed')
+                ORDER BY created_at, rowid
+            """)]
 
     def get_queue_stats(self):
         with self._connection() as conn:
@@ -195,6 +212,12 @@ class StorageManager:
             cursor.execute("SELECT user_id as id, username, full_name, avatar_url, added_at FROM whitelist ORDER BY added_at DESC")
             return [dict(row) for row in cursor.fetchall()]
 
+    def is_protected(self, user_id, username):
+        with self._connection() as conn:
+            return conn.execute("""
+                SELECT 1 FROM whitelist WHERE user_id = ? OR username = ? COLLATE NOCASE
+            """, (str(user_id), username)).fetchone() is not None
+
     def add_to_whitelist(self, user_id, username, full_name="", avatar_url=""):
         u_id = str(user_id or "").strip()
         u_name = str(username or "").strip()
@@ -210,14 +233,19 @@ class StorageManager:
                     full_name = CASE WHEN excluded.full_name != '' THEN excluded.full_name ELSE whitelist.full_name END,
                     avatar_url = CASE WHEN excluded.avatar_url != '' THEN excluded.avatar_url ELSE whitelist.avatar_url END
             """, (u_id, u_name, full_name or "", avatar_url or ""))
-            cursor.execute("DELETE FROM unfollow_queue WHERE id = ? AND status = 'pending'", (u_id,))
+            cursor.execute("""
+                DELETE FROM unfollow_queue WHERE status = 'pending'
+                AND (id = ? OR username = ? COLLATE NOCASE)
+            """, (u_id, u_name))
             conn.commit()
         return True
 
-    def remove_from_whitelist(self, user_id):
+    def remove_from_whitelist(self, user_id, username=""):
         with self._connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM whitelist WHERE user_id = ?", (str(user_id),))
+            cursor.execute("""
+                DELETE FROM whitelist WHERE user_id = ? OR username = ? COLLATE NOCASE
+            """, (str(user_id), username))
             conn.commit()
             return cursor.rowcount > 0
 
@@ -240,6 +268,12 @@ class StorageManager:
                     INSERT OR IGNORE INTO whitelist (user_id, username, full_name, avatar_url)
                     VALUES (?, ?, ?, ?)
                 """, rows)
+                cursor.execute("""
+                    DELETE FROM unfollow_queue WHERE status = 'pending' AND EXISTS (
+                        SELECT 1 FROM whitelist WHERE user_id = unfollow_queue.id
+                        OR whitelist.username = unfollow_queue.username COLLATE NOCASE
+                    )
+                """)
             conn.commit()
         return len(rows)
 
@@ -276,7 +310,7 @@ class StorageManager:
             row = cursor.fetchone()
             return row["cnt"] if row else 0
 
-    def get_24h_history_count(self):
+    def get_24h_history_count(self, include_cleared=False):
         cutoff = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
         with self._connection() as conn:
             cursor = conn.cursor()
@@ -284,13 +318,20 @@ class StorageManager:
                 SELECT COUNT(*) as cnt FROM unfollow_history
                 WHERE timestamp >= ? AND status = 'success'
             """, (cutoff,))
-            row = cursor.fetchone()
-            return row["cnt"] if row else 0
+            count = cursor.fetchone()["cnt"]
+            if include_cleared:
+                count += cursor.execute("SELECT COUNT(*) FROM cleared_quota WHERE timestamp >= ?", (cutoff,)).fetchone()[0]
+            return count
 
     def clear_history(self):
         """Delete every persisted audit/history row."""
         with self._connection() as conn:
             cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO cleared_quota (timestamp)
+                SELECT timestamp FROM unfollow_history
+                WHERE status = 'success' AND timestamp >= datetime('now', 'localtime', '-24 hours')
+            """)
             cursor.execute("DELETE FROM unfollow_history")
             count = cursor.rowcount
             conn.commit()
@@ -302,7 +343,7 @@ class StorageManager:
             cursor.execute("""
                 SELECT user_id as id, username, status, method, reason, timestamp
                 FROM unfollow_history
-                ORDER BY id DESC
+                ORDER BY unfollow_history.id DESC
                 LIMIT ?
             """, (limit,))
             return [dict(row) for row in cursor.fetchall()]
@@ -335,32 +376,42 @@ class StorageManager:
 
     # --- Diff Scan & Snapshots ---
     def save_scan_snapshot(self, snapshot_type, users):
-        rows = [
-            (
-                snapshot_type,
-                str(u.get("id") or ""),
-                str(u.get("username") or ""),
-                u.get("full_name", ""),
-                u.get("avatar_url") or u.get("profile_pic_url", "")
-            )
-            for u in users
-        ]
+        self.save_snapshots(**{snapshot_type: users})
+
+    def save_snapshots(self, *, owner=None, **snapshots):
+        """Commit both sides of a scan together, even if one list is empty."""
         with self._connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM scan_snapshots WHERE snapshot_type = ?", (snapshot_type,))
-            if rows:
-                cursor.executemany("""
-                    INSERT INTO scan_snapshots (snapshot_type, user_id, username, full_name, avatar_url)
-                    VALUES (?, ?, ?, ?, ?)
-                """, rows)
+            if "followers" in snapshots:
+                conn.execute("INSERT OR REPLACE INTO safety_metrics (key, val_text) VALUES ('scan_owner', ?)",
+                             (owner,))
+            for kind, users in snapshots.items():
+                conn.execute("DELETE FROM scan_snapshots WHERE snapshot_type = ?", (kind,))
+                conn.executemany("""
+                    INSERT INTO scan_snapshots
+                    (snapshot_type, user_id, username, full_name, avatar_url, is_verified, is_private)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    (kind, str(u.get("id") or ""), u.get("username") or "", u.get("full_name", ""),
+                     u.get("avatar_url") or u.get("profile_pic_url", ""),
+                     bool(u.get("is_verified")), bool(u.get("is_private")))
+                    for u in users
+                ))
             conn.commit()
 
-    def compute_diff(self, current_followers):
+    def remove_following(self, user_id):
+        with self._connection() as conn:
+            conn.execute("DELETE FROM scan_snapshots WHERE snapshot_type = 'following' AND user_id = ?",
+                         (str(user_id),))
+            conn.commit()
+
+    def compute_diff(self, current_followers, owner=None):
         """
         Compare current followers against the latest saved followers snapshot.
         Identify who unfollowed you since last scan.
         """
-        curr_ids = {str(u.get("id") or ""): u for u in current_followers if u.get("id")}
+        if owner and self.get_metric("scan_owner")["val_text"] != str(owner):
+            return []
+        curr_ids = {str(u["id"]) for u in current_followers if u.get("id")}
         lost_followers = []
         with self._connection() as conn:
             cursor = conn.cursor()
@@ -382,6 +433,6 @@ class StorageManager:
         """Retrieve the most recent saved snapshot of following or followers."""
         with self._connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT user_id as id, username, full_name, avatar_url FROM scan_snapshots WHERE snapshot_type = ?", (snapshot_type,))
+            cursor.execute("SELECT user_id as id, username, full_name, avatar_url, is_verified, is_private FROM scan_snapshots WHERE snapshot_type = ?", (snapshot_type,))
             return [dict(row) for row in cursor.fetchall()]
 

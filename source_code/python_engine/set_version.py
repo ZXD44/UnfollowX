@@ -29,7 +29,6 @@ README_FILES = [
     os.path.join(ROOT_DIR, "README.md"),
     os.path.join(ROOT_DIR, "source_code", "README.md"),
 ]
-HTML_TEMPLATE = os.path.join(ENGINE_DIR, "gui_template.html")
 DOC_EXAMPLE_FILES = [
     os.path.join(ROOT_DIR, ".agent", "GUIDE.md"),
     os.path.join(ROOT_DIR, ".agent", "WORKFLOW.md"),
@@ -143,16 +142,7 @@ def update_readmes(ver_str):
 
 
 def update_ui_and_doc_examples(ver_str):
-    """Keep the UI version badge and the CLI examples quoted in the docs in sync."""
-    if os.path.exists(HTML_TEMPLATE):
-        with open(HTML_TEMPLATE, "r", encoding="utf-8") as f:
-            content = f.read()
-        new_content = re.sub(r'(id="verBadge">v)\d+\.\d+\.\d+', rf"\g<1>{ver_str}", content)
-        if new_content != content:
-            with open(HTML_TEMPLATE, "w", encoding="utf-8") as f:
-                f.write(new_content)
-            print(f"  [✓] Updated: {HTML_TEMPLATE}")
-
+    """Keep CLI examples in sync. The UI reads the version from the bridge."""
     for path in DOC_EXAMPLE_FILES + README_FILES:
         if not os.path.exists(path):
             continue

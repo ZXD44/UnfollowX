@@ -11,7 +11,7 @@ UnfollowX PRO combines a modern lightweight desktop HTML5/CSS3 interface with a 
 ```mermaid
 graph TD
     subgraph UI_Layer ["GUI Frontend (EdgeChromium Webview)"]
-        HTML["gui_template.html"]
+        HTML["ui/index.html"]
         UI_Engine["Vanilla JS UI Controller"]
         Audio["Web Audio Synthesizer"]
         HTML --> UI_Engine
@@ -25,7 +25,7 @@ graph TD
     end
 
     subgraph Engine_Layer ["Core Engine & Automation"]
-        Worker["AutomationWorker (threading.Thread)"]
+        Worker["BrowserWorker (threading.Thread)"]
         PW["Playwright Stealth Chromium Context"]
         Watchdog["Circuit Breaker & Checkpoint Watchdog"]
         Emulation["Human Emulation & Feed Telemetry"]
@@ -45,8 +45,8 @@ graph TD
     end
 
     subgraph Storage_Layer ["Local Persistence (%LOCALAPPDATA%/ZXD44-IG-Cleaner)"]
-        WL["localStorage (zx_protected_users)"]
-        Audit["unfollow_history.json (Audit Records)"]
+        WL["unfollowx.db (whitelist)"]
+        Audit["unfollowx.db (unfollow_history)"]
         AuditLog["unfollowx_audit.log (Rotating Execution Log)"]
         SessionStore["browser_profile (Persistent Chromium Context)"]
         Py_API --> WL
@@ -62,11 +62,11 @@ graph TD
 
 ### 2.1 PyWebView Host (`gui_app.py`)
 - **Engine**: Microsoft Edge WebView2 (via `pythonnet` / WinForms) or MSHTML fallback.
-- **Window Specs**: Default dimensions 980×640px, minimum 780×520px, centered on launch.
-- **UI Flow (v0.0.6+)**: Guided 3-step rail — Login → Scan → Clean. Sidebar shows hero non-follower count + 24h quota meter; main pane shows gate screens or the account list.
+- **Window** opens at 1120×760 with a minimum of 360×480.
+- **UI** uses `ui/index.html`, `ui/app.js`, `ui/styles.css`, `ui/icons.js`, `ui/i18n.js` and `ui/art/`. The browser starts only on demand. `reports.py` compares imported files locally.
 - **Always-on-Top Control**: Directly interfaces with Win32 `user32.dll` via `ctypes.windll.user32.SetWindowPos` to avoid WinForms thread synchronization exceptions.
 - **RPC Exposure**: `class API` acts as the single boundary between JavaScript and Python.
-  - Public methods: `open_browser_window()`, `request_scan()`, `request_unfollow_batch()`, `stop_unfollow()`, `toggle_always_on_top()`, `get_app_state()`, `get_queue_list()`, `clear_queue()`, `resume_pending_queue()`, `set_warmup_mode()`, `open_profile_in_browser()`, `manual_add_targets()`, `get_history()`, `clear_history()`, `open_log_folder()`, `export_data()`.
+  - The UI pulls lightweight state from `get_app_state()` and reloads list data when `scan_revision` changes.
   - Internal attributes: Prefixed with `_` to prevent PyWebView `get_functions` from traversing into `.NET` / `threading` objects.
 
 ### 2.2 Playwright Automation Engine (`BrowserWorker`)
@@ -105,13 +105,13 @@ graph TD
 sequenceDiagram
     autonumber
     actor User
-    participant UI as gui_template.html
+    participant UI as ui/index.html
     participant API as Python API
-    participant Worker as AutomationWorker
+    participant Worker as BrowserWorker
     participant IG as Instagram API
 
     User->>UI: Click "Scan Followers"
-    UI->>API: window.pywebview.api.start_scan()
+    UI->>API: window.pywebview.api.request_scan()
     API->>Worker: Start thread (action='scan')
     Worker->>Worker: Launch Chromium / Attach Session
     Worker->>IG: Query User Profile (Get Total Followings)
@@ -127,7 +127,7 @@ sequenceDiagram
     Worker->>IG: Fetch Followers set
     Worker->>Worker: Diff: not_following_back = following - followers
     Worker->>API: _cached_scan_data = not_following_back
-    Worker->>UI: eval_js: onScanComplete(data)
+    UI->>API: get_scan_results() on revision change
     UI->>User: Display targets in table
 ```
 
@@ -137,14 +137,14 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor User
-    participant UI as gui_template.html
+    participant UI as ui/index.html
     participant API as Python API
-    participant Worker as AutomationWorker
+    participant Worker as BrowserWorker
     participant IG as Instagram API
-    participant Audit as audit_history.json
+    participant Audit as SQLite
 
     User->>UI: Select users & click "Start Unfollow"
-    UI->>API: window.pywebview.api.start_unfollow(user_ids, delay, batch_size)
+    UI->>API: window.pywebview.api.request_unfollow_batch(targets, speed_mode)
     API->>Worker: Start thread (action='unfollow')
     
     loop For each selected target

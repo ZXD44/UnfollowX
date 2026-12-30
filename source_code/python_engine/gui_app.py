@@ -4,15 +4,15 @@ import json
 import time
 import random
 import atexit
-import csv
 import queue
 import threading
 import io
 import logging
 from logging.handlers import RotatingFileHandler
 import webview
-from playwright.sync_api import sync_playwright
+import zipfile
 
+from reports import USERNAME, read_export, write_report
 from storage_manager import StorageManager
 from safety_engine import SafetyEngine
 from notifier import show_desktop_notification
@@ -63,7 +63,7 @@ else:
     RESOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
     BASE_DIR = RESOURCE_DIR
 
-HTML_PATH = os.path.join(RESOURCE_DIR, "gui_template.html")
+HTML_PATH = os.path.join(RESOURCE_DIR, "ui", "index.html")
 with open(os.path.join(RESOURCE_DIR, "scan.js"), encoding="utf-8") as _f:
     SCAN_JS = _f.read()
 
@@ -81,8 +81,12 @@ def _norm_user(u):
 
 def build_scan_data(following, followers, lost, cached=False):
     """Single place deriving mutual / non_followers from raw following + followers lists."""
-    following = [_norm_user(u) for u in following]
-    followers = [_norm_user(u) for u in followers]
+    def unique(users):
+        return list({str(u["id"]): _norm_user(u) for u in users
+                     if str(u.get("id") or "").isdigit() and u.get("username")}.values())
+
+    following = unique(following)
+    followers = unique(followers)
     f_ids = {u["id"] for u in followers}
     return {
         "following_count": len(following),
@@ -159,6 +163,7 @@ class BrowserWorker:
     def _init_browser(self):
         try:
             if not self.pw:
+                from playwright.sync_api import sync_playwright
                 self.pw = sync_playwright().start()
 
             browser_exe = find_browser()
@@ -219,7 +224,7 @@ class BrowserWorker:
                 pass
 
             self.is_ready = True
-            self.api.update_state(browser_ready=True, error=None)
+            self.api._update_state(browser_ready=True, error=None)
         except Exception as e:
             self.is_ready = False
             hint = ""
@@ -229,16 +234,15 @@ class BrowserWorker:
                     "• กรุณาติดตั้ง Google Chrome หรือ Microsoft Edge แล้วเปิดโปรแกรมใหม่อีกครั้ง"
                 )
             logger.error("Browser launch failed: %s", e)
-            self.api.update_state(browser_ready=False, error=f"เปิดเบราว์เซอร์ไม่สำเร็จ: {e}{hint}")
+            self.api._update_state(browser_ready=False, error=f"เปิดเบราว์เซอร์ไม่สำเร็จ: {e}{hint}")
 
     def _run_loop(self):
-        self._init_browser()
         last_cookie_check = 0
 
         while self.running:
             # 1. Process queued task if any
             try:
-                task = self.q.get(timeout=0.4)
+                task = self.q.get(timeout=1 if self.is_ready else None)
                 func, args = task
                 if func is None:
                     break
@@ -246,13 +250,16 @@ class BrowserWorker:
                     if not self.is_ready or not self.browser:
                         self._init_browser()
 
-                    if self.browser:
-                        if not self.page or self.page.is_closed():
-                            self.page = self.browser.pages[0] if self.browser.pages else self.browser.new_page()
+                    if not self.is_ready:
+                        self.api._update_state(is_scanning=False, is_unfollowing=False)
+                        continue
+
+                    if not self.page or self.page.is_closed():
+                        self.page = self.browser.pages[0] if self.browser.pages else self.browser.new_page()
 
                     func(self, *args)
                 except Exception as e:
-                    self.api.update_state(error=str(e))
+                    self.api._update_state(error=str(e), is_scanning=False, is_unfollowing=False)
                 continue
             except queue.Empty:
                 pass
@@ -260,7 +267,11 @@ class BrowserWorker:
             # 2. Idle Heartbeat: check login status and watch for Checkpoints without blocking UI
             now = time.time()
             busy = self.api._state.get("is_scanning") or self.api._state.get("is_unfollowing")
-            if self.is_ready and self.browser and not busy and (now - last_cookie_check > 8.0):
+            if self.is_ready and self.browser and not self.browser.pages:
+                self.is_ready = False
+                self.browser = self.page = None
+                self.api._update_state(browser_ready=False, logged_in=False, user_id=None)
+            if self.is_ready and self.browser and not busy and (now - last_cookie_check > 3.0):
                 last_cookie_check = now
                 try:
                     current_url = self.page.url.lower() if self.page and not self.page.is_closed() else ""
@@ -268,7 +279,7 @@ class BrowserWorker:
                     if any(x in current_url for x in ["/challenge/", "/checkpoint/", "two_factor", "suspended"]):
                         if not self.abort_flag:
                             self.abort_flag = True
-                            self.api.update_state(
+                            self.api._update_state(
                                 error="🚨 ตรวจพบ Instagram Security Checkpoint / Challenge! ระบบหยุดการทำงานทันทีเพื่อป้องกันบัญชี",
                                 is_scanning=False,
                                 is_unfollowing=False
@@ -277,7 +288,7 @@ class BrowserWorker:
                     cookies = self.browser.cookies()
                     has_session = any(c.get("name") == "sessionid" for c in cookies)
                     ds_user_id = next((c.get("value") for c in cookies if c.get("name") == "ds_user_id"), None)
-                    self.api.update_state(logged_in=has_session, user_id=ds_user_id)
+                    self.api._update_state(logged_in=has_session, user_id=ds_user_id)
                 except Exception:
                     pass
 
@@ -305,9 +316,9 @@ class BrowserWorker:
 class API:
     def __init__(self):
         self._lock = threading.Lock()
-        self.db_path = os.path.join(APPDATA_DIR, "unfollowx.db")
-        self.storage = StorageManager(self.db_path)
-        self.safety = SafetyEngine(self.storage)
+        self._db_path = os.path.join(APPDATA_DIR, "unfollowx.db")
+        self._storage = StorageManager(self._db_path)
+        self._safety = SafetyEngine(self._storage)
         self._state = {
             "version": APP_VERSION,
             "browser_ready": False,
@@ -327,14 +338,13 @@ class API:
             "unfollow_finished": None,
             "error": None,
             "trust_score": 100,
-            "queue_stats": {"pending": 0, "completed": 0, "failed": 0, "total": 0},
             "cooldown_remaining": 0,
             "is_warmup": False,
             "lost_followers_count": 0,
             "scan_revision": 0
         }
         self._cached_scan_data = None
-        self._db_cache = {"daily_count": 0, "queue_stats": {"pending": 0, "completed": 0, "failed": 0, "total": 0}}
+        self._daily_count = 0
         self._db_cache_at = 0.0
         self._db_dirty = True
         self._window = None
@@ -344,33 +354,33 @@ class API:
     def _load_cached_snapshot_on_startup(self):
         """Load latest saved snapshot from SQLite on startup for instant search."""
         try:
-            following = self.storage.get_last_scan_snapshot("following")
-            if not following:
+            following = self._storage.get_last_scan_snapshot("following")
+            followers = self._storage.get_last_scan_snapshot("followers")
+            lost = self._storage.get_last_scan_snapshot("lost")
+            if not (following or followers or lost):
                 return
-            data = build_scan_data(following, self.storage.get_last_scan_snapshot("followers"), [], cached=True)
-            self._publish_scan(data, progress=self._state["scan_progress"], percent=self._state["scan_percent"], keep_idle=True)
+            data = build_scan_data(following, followers, lost, cached=True)
+            self._publish_scan(data)
             logger.info("Loaded cached SQLite snapshot on startup: %d non-followers", len(data["non_followers"]))
         except Exception as e:
             logger.warning("Failed to load startup snapshot: %s", e)
 
-    def _publish_scan(self, data, error=None, progress="สแกนสำเร็จ 100%", percent=100, keep_idle=False):
-        """Store scan data + summary and flip scan state (shared by startup, fallback, live scan)."""
+    def _publish_scan(self, data):
+        """Publish one scan revision to polling clients."""
         with self._lock:
             self._cached_scan_data = data
             self._state["scan_summary"] = scan_summary(data)
             self._state["lost_followers_count"] = len(data["lost_followers"])
             self._state["scan_has_data"] = True
             self._state["scan_revision"] = int(self._state.get("scan_revision", 0)) + 1
-            if not keep_idle:
-                self._state["is_scanning"] = False
-                self._state["scan_error"] = error
-                self._state["scan_percent"] = percent
-                self._state["scan_progress"] = progress
+            if not data["is_cached"]:
+                self._state.update(is_scanning=False, scan_error=None, scan_percent=100,
+                                   scan_progress="สแกนสำเร็จ 100%")
 
-    def set_window(self, win):
+    def _set_window(self, win):
         self._window = win
 
-    def update_state(self, **kwargs):
+    def _update_state(self, **kwargs):
         with self._lock:
             self._state.update(kwargs)
 
@@ -382,7 +392,7 @@ class API:
         phase = info.get("phase", "")
         msg = info.get("message", f"กำลังสแกน... ({pct}%)")
 
-        self.update_state(
+        self._update_state(
             scan_percent=pct,
             scan_current=curr,
             scan_total=tot,
@@ -392,20 +402,13 @@ class API:
 
     # --- Javascript API Bridge (Pure Pull State & Data - 0% evaluate_js deadlocks) ---
 
-    def get_version_info(self):
-        """Return application version information dynamically to frontend."""
-        return {
-            "version": APP_VERSION,
-            "title": APP_TITLE,
-            "author": AUTHOR if "AUTHOR" in globals() else "ZXD44"
-        }
-
     def get_24h_unfollow_count(self):
         """Return count of successful unfollow actions in the last 24 hours."""
         try:
-            return self.storage.get_24h_history_count()
+            return self._storage.get_24h_history_count(include_cleared=True)
         except Exception:
-            return 0
+            logger.exception("Failed to read daily count")
+            return 50
 
     def _gaussian_delay(self, lo, hi):
         """Human-like delay: clamp Gaussian sample into [lo, hi]."""
@@ -441,110 +444,73 @@ class API:
         except Exception:
             pass
 
+    def _can_review(self):
+        return bool(self._state["logged_in"] and self._state["user_id"] and self._cached_scan_data
+                    and not self._state["scan_error"] and not self._state["error"]
+                    and self._cached_scan_data.get("owner") == self._state["user_id"]
+                    and not self._cached_scan_data.get("is_cached"))
+
     def get_app_state(self):
-        """Called by UI timer (every ~300ms). Returns instantly with current thread-safe state snapshot."""
+        """Return lightweight progress. Large lists are pulled only on revision changes."""
         with self._lock:
             snap = dict(self._state)
+            snap["can_review"] = self._can_review()
+            snap.pop("user_id", None)
         # DB reads happen outside the lock and are cached (TTL) so polling stays cheap.
         now = time.time()
         if now - self._db_cache_at > 5.0 or self._db_dirty:
             self._db_dirty = False
             self._db_cache_at = now
-            self._db_cache = {
-                "daily_count": self.get_24h_unfollow_count(),
-                "queue_stats": self.storage.get_queue_stats(),
-            }
-        snap.update(self._db_cache)
-        snap["daily_max"] = self.safety.get_daily_quota(snap.get("is_warmup", False))
-        snap["trust_score"] = self.safety.trust_score
-        snap["cooldown_remaining"] = self.safety.get_remaining_cooldown()
+            self._daily_count = self.get_24h_unfollow_count()
+        snap["daily_count"] = self._daily_count
+        snap["daily_max"] = self._safety.get_daily_quota(snap.get("is_warmup", False))
+        snap["trust_score"] = self._safety.trust_score
+        snap["cooldown_remaining"] = self._safety.get_remaining_cooldown()
         return snap
 
     def get_queue_list(self):
-        """Get pending queue items from persistent SQLite storage."""
-        return self.storage.get_pending_queue(100)
-
-    def enqueue_unfollow_targets(self, targets):
-        """Enqueue targets into persistent storage."""
-        count = self.storage.enqueue_targets(targets)
-        return {"status": "enqueued", "count": count}
-
-    def clear_queue(self, completed_only=True):
-        if completed_only:
-            self.storage.clear_completed_queue()
-        else:
-            self.storage.clear_all_queue()
-        return {"status": "cleared"}
-
-    def retry_failed_queue(self):
-        """Reset failed queue items back to pending in SQLite."""
-        count = self.storage.retry_failed_queue()
-        return {"status": "ok", "count": count}
+        return self._storage.get_review_queue()
 
     def get_whitelist(self):
-        """Return persistent whitelist entries from SQLite."""
-        try:
-            return self.storage.get_whitelist()
-        except Exception:
-            return []
+        return self._storage.get_whitelist()
 
     def add_to_whitelist(self, user_id, username, full_name="", avatar_url=""):
-        ok = self.storage.add_to_whitelist(user_id, username, full_name=full_name, avatar_url=avatar_url)
+        if not USERNAME.fullmatch(username):
+            return {"status": "error"}
+        ok = self._storage.add_to_whitelist(user_id, username, full_name=full_name, avatar_url=avatar_url)
         return {"status": "ok" if ok else "error"}
 
     def remove_from_whitelist(self, user_id, username=""):
-        ok = self.storage.remove_from_whitelist(user_id)
+        ok = self._storage.remove_from_whitelist(user_id, username)
         return {"status": "ok" if ok else "error"}
 
     def sync_whitelist(self, items):
         """Migrate legacy localStorage whitelist entries into SQLite."""
-        count = self.storage.sync_whitelist(items)
+        count = self._storage.sync_whitelist(items)
         return {"status": "ok", "count": count}
 
-    def resume_pending_queue(self, speed_mode="ultimate_safe"):
-        """Resume any unfinished unfollow queue items directly from persistent SQLite storage."""
-        pending = self.storage.get_pending_queue(50)
-        if not pending:
-            return {"status": "empty", "message": "ไม่มีคิวค้างในระบบ"}
-        targets = [{"id": str(item["id"]), "username": item["username"]} for item in pending]
-        return self.request_unfollow_batch(targets, speed_mode=speed_mode)
-
-    def set_warmup_mode(self, enabled=True):
+    def _remove_unfollowed_from_cache(self, user_id):
         with self._lock:
-            self._state["is_warmup"] = bool(enabled)
-        return {"is_warmup": self._state["is_warmup"]}
-
-    def _remove_unfollowed_from_cache(self, unfollowed_ids, unfollowed_usernames):
-        """Remove successfully unfollowed accounts from in-memory scan cache and refresh summary counts."""
-        id_set = {str(x).strip() for x in (unfollowed_ids or []) if str(x).strip()}
-        uname_set = {str(x).strip().lower() for x in (unfollowed_usernames or []) if str(x).strip()}
-        if not id_set and not uname_set:
-            return
-
-        def _keep(user):
-            uid = str(user.get("id") or "").strip()
-            uname = str(user.get("username") or "").strip().lower()
-            if uid and uid in id_set:
-                return False
-            if uname and uname in uname_set:
-                return False
-            return True
-
-        with self._lock:
-            if not self._cached_scan_data:
+            data = self._cached_scan_data
+            if not data:
                 return
-            for key in ("non_followers", "following", "mutual", "lost_followers"):
-                if isinstance(self._cached_scan_data.get(key), list):
-                    self._cached_scan_data[key] = [u for u in self._cached_scan_data[key] if _keep(u)]
-
-            self._cached_scan_data["following_count"] = len(self._cached_scan_data.get("following", []))
-            self._cached_scan_data["followers_count"] = len(self._cached_scan_data.get("followers", []))
-            self._state["scan_summary"] = scan_summary(self._cached_scan_data)
+            for name in ("non_followers", "following", "mutual"):
+                data[name] = [user for user in data[name] if user["id"] != user_id]
+            data["following_count"] = len(data["following"])
+            self._state["scan_summary"] = scan_summary(data)
+            self._state["scan_revision"] += 1
 
     def get_scan_results(self):
-        """Returns the full parsed scan data directly via PyWebView's native JSON serialization without eval()."""
         with self._lock:
-            return self._cached_scan_data or {}
+            data = self._cached_scan_data
+            if not data:
+                return {}
+            return {
+                **self._state["scan_summary"],
+                "non_followers": data["non_followers"],
+                "lost_followers": data["lost_followers"],
+                "is_cached": data["is_cached"],
+            }
 
     def ack_unfollow_finished(self):
         """Acknowledge unfollow finished alert so frontend doesn't re-trigger modal."""
@@ -587,7 +553,7 @@ class API:
     def open_profile_in_browser(self, username):
         """Navigate Playwright page to Instagram profile and bring Chrome to front."""
         clean_uname = str(username or "").strip().lstrip("@")
-        if not clean_uname:
+        if not USERNAME.fullmatch(clean_uname):
             return {"status": "error", "error": "Empty username"}
 
         def _task(worker):
@@ -623,110 +589,16 @@ class API:
         self._worker.dispatch_async(_task)
         return {"status": "navigating", "username": clean_uname}
 
-    def manual_add_targets(self, raw_input):
-        """Manually inspect entered usernames, fetch profile info if possible, and add to current scan table."""
-        lines = [x.strip().lstrip("@") for x in raw_input.replace(",", "\n").splitlines() if x.strip()]
-        if not lines:
-            return {"status": "error", "error": "No usernames provided"}
-
-        def _task(worker):
-            results = []
-            for uname in lines:
-                try:
-                    if not worker.page or worker.page.is_closed():
-                        break
-                    worker.page.goto(f"https://www.instagram.com/{uname}/", wait_until="domcontentloaded", timeout=20000)
-                    time.sleep(random.uniform(0.8, 1.5))
-
-                    # Resolve the real numeric pk so the unfollow API works for manual targets
-                    data = worker.page.evaluate("""async (uname) => {
-                        try {
-                            const r = await fetch('/api/v1/users/web_profile_info/?username=' + encodeURIComponent(uname), {
-                                credentials: 'include',
-                                headers: { 'x-ig-app-id': '936619743392459' }
-                            });
-                            if (r.ok) {
-                                const j = await r.json();
-                                const u = j && j.data && j.data.user;
-                                if (u && u.id) {
-                                    return {
-                                        id: String(u.id),
-                                        username: u.username || uname,
-                                        full_name: u.full_name || '',
-                                        profile_pic_url: u.profile_pic_url || '',
-                                        is_verified: !!u.is_verified,
-                                        is_private: !!u.is_private,
-                                        is_following: !!(u.friendship_status && u.friendship_status.following)
-                                    };
-                                }
-                            }
-                        } catch (e) {}
-
-                        const buttons = Array.from(document.querySelectorAll('header button, header div[role="button"]'));
-                        const texts = buttons.map(b => (b.innerText || b.textContent || '').trim().toLowerCase());
-                        const isFollowing = texts.some(t => ['following', 'กำลังติดตาม', 'requested', 'ส่งคำขอแล้ว'].some(k => t.includes(k)));
-                        const img = document.querySelector('header img');
-                        const titleEl = document.querySelector('header section span, header h1, header h2');
-                        return {
-                            id: '',
-                            full_name: titleEl ? (titleEl.innerText || titleEl.textContent || '').trim() : '',
-                            profile_pic_url: img ? img.src : '',
-                            is_verified: !!document.querySelector('header svg[aria-label*="Verified"], header svg[aria-label*="ยืนยันแล้ว"]'),
-                            is_following: isFollowing
-                        };
-                    }""", uname)
-
-                    results.append({
-                        # DOM fallback has no id — API unfollow degrades to the UI path for those
-                        "id": str(data.get("id") or random.randint(10000000000, 99999999999)),
-                        "username": uname,
-                        "full_name": data.get("full_name") or uname,
-                        "profile_pic_url": data.get("profile_pic_url", ""),
-                        "is_verified": bool(data.get("is_verified")),
-                        "is_private": bool(data.get("is_private")),
-                        "is_following": bool(data.get("is_following", True))
-                    })
-                except Exception as e:
-                    logger.error("Manual add target @%s error: %s", uname, e)
-                    results.append({
-                        "id": str(random.randint(10000000000, 99999999999)),
-                        "username": uname,
-                        "full_name": uname,
-                        "profile_pic_url": "",
-                        "is_verified": False,
-                        "is_private": False,
-                        "is_following": True
-                    })
-
-            with self._lock:
-                if not self._cached_scan_data:
-                    self._cached_scan_data = {
-                        "following_count": len(results),
-                        "followers_count": 0,
-                        "following": results,
-                        "followers": [],
-                        "mutual": [],
-                        "non_followers": results,
-                        "lost_followers": [],
-                        "is_cached": True
-                    }
-                else:
-                    existing = {u.get("username") for u in self._cached_scan_data.get("non_followers", [])}
-                    for r in results:
-                        if r.get("username") not in existing:
-                            self._cached_scan_data["non_followers"].append(r)
-                            if "following" in self._cached_scan_data:
-                                self._cached_scan_data["following"].append(r)
-
-                self._state["scan_summary"] = scan_summary(self._cached_scan_data)
-                self._state["scan_has_data"] = True
-                self._state["scan_error"] = None
-                self._state["scan_progress"] = f"เพิ่มรายชื่อด้วยตนเองสำเร็จ ({len(results)} คน)"
-                self._state["scan_percent"] = 100
-                self._state["scan_revision"] = int(self._state.get("scan_revision", 0)) + 1
-
-        self._worker.dispatch_async(_task)
-        return {"status": "started", "count": len(lines)}
+    def import_export(self):
+        paths = self._window.create_file_dialog(
+            allow_multiple=True, file_types=("Instagram (*.zip;*.json)",)
+        )
+        if not paths:
+            return {"status": "cancelled"}
+        try:
+            return {"status": "ok", "data": read_export(paths)}
+        except (ValueError, OSError, zipfile.BadZipFile, RuntimeError, AttributeError, TypeError):
+            return {"status": "invalid_export"}
 
     def toggle_always_on_top(self):
         """Toggle window always on top mode safely using Win32 API."""
@@ -739,8 +611,8 @@ class API:
                     ex_style = user32.GetWindowLongW(hwnd, -20)
                     is_topmost = bool(ex_style & 0x0008)
                     new_topmost = not is_topmost
-                    user32.SetWindowPos(hwnd, -1 if new_topmost else -2, 0, 0, 0, 0, 0x0001 | 0x0002)
-                    self._window.on_top = new_topmost
+                    if not user32.SetWindowPos(hwnd, -1 if new_topmost else -2, 0, 0, 0, 0, 0x0013):
+                        return {"success": False}
                     return {"success": True, "on_top": new_topmost}
         except Exception as e:
             return {"success": False, "error": str(e), "on_top": False}
@@ -748,30 +620,29 @@ class API:
 
     def get_history(self):
         """Return persistent unfollow audit log."""
-        try:
-            return self.storage.get_audit_history(500)
-        except Exception:
-            return []
+        return self._storage.get_audit_history(500)
 
     def _save_history_item(self, item):
         """Record a single unfollow audit event."""
-        self._db_dirty = True
         try:
-            self.storage.record_history(
+            self._storage.record_history(
                 user_id=item.get("id"),
                 username=item.get("username"),
                 status=item.get("status"),
                 method=item.get("method"),
                 reason=item.get("reason")
             )
-            return True
+            self._db_dirty = True
         except Exception:
-            return False
+            logger.exception("Failed to record action")
+            raise
 
     def clear_history(self):
         """Clear the persistent SQLite audit history."""
+        if self._state["is_unfollowing"]:
+            return {"success": False}
         try:
-            self.storage.clear_history()
+            self._storage.clear_history()
             self._db_dirty = True
             logger.info("Unfollow audit history cleared by user")
             return {"success": True}
@@ -781,8 +652,9 @@ class API:
 
     def request_scan(self, max_pages=200):
         with self._lock:
-            if self._state["is_scanning"]:
-                return {"status": "already_scanning"}
+            if self._state["is_scanning"] or self._state["is_unfollowing"]:
+                return {"status": "busy"}
+            self._state["error"] = None
             self._state["is_scanning"] = True
             self._state["scan_error"] = None
             self._state["scan_percent"] = 0
@@ -811,47 +683,30 @@ class API:
                     ds_user_id = self._state.get("user_id")
 
                 if not ds_user_id:
-                    self.update_state(
+                    self._update_state(
                         is_scanning=False,
-                        scan_has_data=False,
                         scan_error="⚠️ ไม่พบข้อมูลบัญชีที่เข้าสู่ระบบ\n\n• กรุณากดปุ่ม 'เปิด Instagram' เพื่อเข้าสู่ระบบในเบราว์เซอร์ให้เรียบร้อยก่อนกดสแกน",
                         scan_progress="กรุณาเข้าสู่ระบบ",
                         scan_percent=0
                     )
                     return
 
-                self.update_state(scan_progress="กำลังดึงข้อมูลบัญชีและเริ่มต้นการสแกน...", scan_percent=2)
+                self._update_state(scan_progress="กำลังดึงข้อมูลบัญชีและเริ่มต้นการสแกน...", scan_percent=2)
 
                 data = worker.page.evaluate(SCAN_JS, {"ds": ds_user_id, "maxPages": int(max_pages)})
                 if data and "error" in data:
                     err_msg = data.get("error", "เกิดข้อผิดพลาดในการสแกน")
-                    saved_following = self.storage.get_last_scan_snapshot("following")
-                    if saved_following:
-                        saved_followers = self.storage.get_last_scan_snapshot("followers")
-                        fallback = build_scan_data(saved_following, saved_followers, [], cached=True)
-                        n = len(fallback["non_followers"])
-                        self._publish_scan(
-                            fallback,
-                            error=f"{err_msg}\n\n💡 โหลดข้อมูลสแกนล่าสุดที่บันทึกไว้ ({n} คน) ให้คุณใช้งานต่อได้ทันที",
-                            progress="โหลดข้อมูลล่าสุดที่บันทึกไว้ในระบบ",
-                        )
-                    else:
-                        self.update_state(
-                            is_scanning=False,
-                            scan_has_data=False,
-                            scan_error=err_msg,
-                            scan_progress="การสแกนถูกระงับชั่วคราว",
-                            scan_percent=0
-                        )
+                    self._update_state(is_scanning=False, scan_error=err_msg, scan_percent=0)
                 else:
-                    lost = self.storage.compute_diff(data["followers"])
-                    self.storage.save_scan_snapshot("followers", data["followers"])
-                    self.storage.save_scan_snapshot("following", data["following"])
-                    self._publish_scan(build_scan_data(data["following"], data["followers"], lost))
+                    lost = self._storage.compute_diff(data["followers"], owner=ds_user_id)
+                    result = build_scan_data(data["following"], data["followers"], lost)
+                    result["owner"] = ds_user_id
+                    self._storage.save_snapshots(owner=ds_user_id, followers=result["followers"],
+                                                 following=result["following"], lost=result["lost_followers"])
+                    self._publish_scan(result)
             except Exception as e:
-                self.update_state(
+                self._update_state(
                     is_scanning=False,
-                    scan_has_data=False,
                     scan_error=str(e),
                     scan_progress="เกิดข้อผิดพลาดในการสแกน",
                     scan_percent=0
@@ -861,8 +716,18 @@ class API:
         return {"status": "scanning_started"}
 
     def request_unfollow_batch(self, targets, speed_mode="ultimate_safe"):
-        if self.safety.is_in_cooldown():
-            rem = self.safety.get_remaining_cooldown()
+        if not isinstance(targets, list) or not 1 <= len(targets) <= 15:
+            return {"status": "invalid"}
+        with self._lock:
+            if self._state["is_unfollowing"] or self._state["is_scanning"]:
+                return {"status": "busy"}
+            if not self._can_review():
+                return {"status": "scan_required"}
+            revision = self._state["scan_revision"]
+            current = {u["id"]: u["username"] for u in self._cached_scan_data["non_followers"]}
+
+        if self._safety.is_in_cooldown():
+            rem = self._safety.get_remaining_cooldown()
             return {
                 "status": "in_cooldown",
                 "error": f"🛡️ ระบบอยู่ในช่วง Safety Cooldown เพื่อป้องกันการตรวจจับ (เหลือเวลาพักอีก {rem} วินาที)"
@@ -870,28 +735,33 @@ class API:
 
         daily_count = self.get_24h_unfollow_count()
         is_warmup = self._state.get("is_warmup", False)
-        max_daily_allowed = self.safety.get_daily_quota(is_warmup=is_warmup)
+        max_daily_allowed = self._safety.get_daily_quota(is_warmup=is_warmup)
 
         if daily_count >= max_daily_allowed:
             return {
                 "status": "daily_limit_reached",
-                "error": f"🛡️ บัญชีของคุณเลิกติดตามครบโควตาความปลอดภัยสูงสุด {max_daily_allowed} คนในรอบ 24 ชั่วโมงแล้ว (โหมด Warmup: {is_warmup}) ระบบล็อกการทำงานชั่วคราวเพื่อปกป้องบัญชีของคุณ 100%"
+                "error": f"ครบโควตา {max_daily_allowed} บัญชีในรอบ 24 ชั่วโมงแล้ว"
             }
 
         # Filter targets with Smart Skip (skip processed in 7 days or repeatedly failed)
         requested_count = len(targets)
         filtered_targets = []
+        seen = set()
         for t in targets:
+            if not isinstance(t, dict):
+                return {"status": "invalid"}
             uid = str(t.get("id") or "").strip()
-            if not uid:
+            name = str(t.get("username") or "").strip()
+            if uid in seen or not USERNAME.fullmatch(name) or current.get(uid) != name or self._storage.is_protected(uid, name):
                 continue
-            if self.storage.is_recently_processed(uid, days=7):
+            seen.add(uid)
+            if self._storage.is_recently_processed(uid, days=7):
                 logger.info("Smart Skip: User %s already processed within 7 days", uid)
                 continue
-            if self.storage.get_recent_failures_count(uid, days=3) >= 3:
+            if self._storage.get_recent_failures_count(uid, days=3) >= 3:
                 logger.warning("Smart Skip: User %s failed 3+ times recently", uid)
                 continue
-            filtered_targets.append(t)
+            filtered_targets.append({"id": uid, "username": name})
 
         if not filtered_targets:
             return {
@@ -899,28 +769,31 @@ class API:
                 "error": "รายชื่อที่เลือกทั้งหมดถูกข้ามโดย Smart Skip (เนื่องจากเพิ่งเลิกติดตามไปแล้วใน 7 วัน หรือล้มเหลวซ้ำ)"
             }
 
-        smart_skipped = max(0, requested_count - len(filtered_targets))
-
         # Hard safety cap: maximum 15 accounts per batch session (or 5 if warmup)
         batch_cap = 5 if is_warmup else 15
         max_allowed = min(batch_cap, max(0, max_daily_allowed - daily_count))
         targets = filtered_targets[:max_allowed]
 
-        # Enqueue to persistent storage
-        self.storage.enqueue_targets(targets)
-
         with self._lock:
-            if self._state["is_unfollowing"]:
-                return {"status": "already_unfollowing"}
+            if self._state["is_unfollowing"] or self._state["is_scanning"]:
+                return {"status": "busy"}
+            if revision != self._state["scan_revision"] or not self._can_review():
+                return {"status": "scan_required"}
             self._state["is_unfollowing"] = True
             self._state["unfollow_finished"] = None
+            self._state["unfollow_progress"] = None
             self._worker.abort_flag = False
+        try:
+            self._storage.enqueue_targets(targets)
+            self._db_dirty = True
+        except Exception:
+            self._update_state(is_unfollowing=False)
+            raise
 
         def _unfollow_worker(worker):
             success_count = 0
             failed_count = 0
             consecutive_fail = 0
-            succeeded_ids = []
             succeeded_usernames = []
             total = len(targets)
             break_every = random.randint(3, 5) if is_warmup else random.randint(4, 6)
@@ -935,9 +808,9 @@ class API:
                     current_url = worker.page.url.lower() if worker.page and not worker.page.is_closed() else ""
                     if any(x in current_url for x in ["/challenge/", "/checkpoint/", "facebook.com", "two_factor", "suspended"]):
                         worker.abort_flag = True
-                        self.safety.evaluate_threat(403, "checkpoint_required")
+                        self._safety.evaluate_threat(403, "checkpoint_required")
                         show_desktop_notification("UnfollowX Alert", "🚨 ตรวจพบ Checkpoint! หยุดระบบทันที")
-                        self.update_state(
+                        self._update_state(
                             error="🚨 ตรวจพบ Instagram Challenge/Checkpoint! หยุดการทำงานฉุกเฉินทันทีเพื่อป้องกันบัญชีโดนล็อก",
                             is_unfollowing=False
                         )
@@ -947,7 +820,7 @@ class API:
                     if self.get_24h_unfollow_count() >= max_daily_allowed:
                         worker.abort_flag = True
                         show_desktop_notification("UnfollowX Notice", "🛡️ ครบโควตาความปลอดภัยรอบวันแล้ว")
-                        self.update_state(
+                        self._update_state(
                             error=f"🛡️ ครบโควตาความปลอดภัย {max_daily_allowed} คนในรอบ 24 ชั่วโมง — หยุดเพื่อปกป้องบัญชี",
                             is_unfollowing=False
                         )
@@ -955,17 +828,20 @@ class API:
 
                     u_id = str(target.get("id") or "").strip()
                     u_name = str(target.get("username") or "").strip()
+                    if self._storage.is_protected(u_id, u_name):
+                        self._storage.update_queue_item(u_id, "skipped")
+                        continue
                     if not u_id or not u_name:
                         failed_count += 1
                         consecutive_fail += 1
                         continue
 
-                    self.update_state(
-                        scan_progress=f"กำลังเลิกติดตาม @{u_name} ({idx + 1}/{total})... [Trust: {self.safety.trust_score}%]"
+                    self._update_state(
+                        scan_progress=f"กำลังเลิกติดตาม @{u_name} ({idx + 1}/{total})... [Trust: {self._safety.trust_score}%]"
                     )
 
                     fast_res = self._execute_safe_unfollow(worker, u_id, u_name)
-                    threat_eval = self.safety.evaluate_threat(
+                    threat_eval = self._safety.evaluate_threat(
                         fast_res.get("status_code", 200),
                         fast_res.get("threat_msg", "") or fast_res.get("reason", "")
                     )
@@ -974,8 +850,8 @@ class API:
                         worker.abort_flag = True
                         threat_msg = fast_res.get("threat_msg", "ตรวจพบสัญญาณ Rate Limit หรือ Checkpoint จาก Instagram")
                         show_desktop_notification("UnfollowX Warning", f"🚨 ตัดการทำงาน: {threat_msg}")
-                        self.update_state(
-                            error=f"🚨 ตัดการทำงานฉุกเฉิน: {threat_msg} (Trust Score ลดเหลือ {self.safety.trust_score}%)",
+                        self._update_state(
+                            error=f"🚨 ตัดการทำงานฉุกเฉิน: {threat_msg} (Trust Score ลดเหลือ {self._safety.trust_score}%)",
                             is_unfollowing=False
                         )
                         break
@@ -985,20 +861,20 @@ class API:
                     if ok:
                         success_count += 1
                         consecutive_fail = 0
-                        succeeded_ids.append(u_id)
                         succeeded_usernames.append(u_name)
-                        self._remove_unfollowed_from_cache([u_id], [u_name])
-                        self.storage.update_queue_item(u_id, "completed")
+                        self._remove_unfollowed_from_cache(u_id)
+                        self._storage.update_queue_item(u_id, "completed")
                         self._save_history_item({
                             "username": u_name,
                             "id": u_id,
                             "status": "success",
                             "method": fast_res.get("method", "unknown")
                         })
+                        self._storage.remove_following(u_id)
                     else:
                         failed_count += 1
                         consecutive_fail += 1
-                        self.storage.update_queue_item(u_id, "failed", error=fast_res.get("reason", "unknown"))
+                        self._storage.update_queue_item(u_id, "failed", error=fast_res.get("reason", "unknown"))
                         self._save_history_item({
                             "username": u_name,
                             "id": u_id,
@@ -1007,10 +883,10 @@ class API:
                         })
                         if consecutive_fail >= 3:
                             worker.abort_flag = True
-                            self.safety.evaluate_threat(429, "soft_rate_limit")
+                            self._safety.evaluate_threat(429, "soft_rate_limit")
                             show_desktop_notification("UnfollowX Notice", "⏸️ ล้มเหลวติดกัน 3 ครั้ง — ระบบเข้าสู่ Safety Cooldown")
-                            self.update_state(
-                                error=f"⏸️ เลิกติดตามล้มเหลวติดกัน 3 ครั้ง — หยุดพักเพื่อลดความเสี่ยง (Trust: {self.safety.trust_score}%)",
+                            self._update_state(
+                                error=f"⏸️ เลิกติดตามล้มเหลวติดกัน 3 ครั้ง — หยุดพักเพื่อลดความเสี่ยง (Trust: {self._safety.trust_score}%)",
                                 is_unfollowing=False
                             )
                             break
@@ -1018,7 +894,7 @@ class API:
                     remaining = max(0, total - (idx + 1))
                     avg_gap = 40.0 if "balanced" in str(speed_mode).lower() else 55.0
                     eta_seconds = int(remaining * avg_gap + (remaining // 4) * 100)
-                    self.update_state(unfollow_progress={
+                    self._update_state(unfollow_progress={
                         "username": u_name,
                         "success": ok,
                         "index": idx + 1,
@@ -1033,13 +909,13 @@ class API:
                         continue
 
                     # Dynamic Adaptive Rate Delay based on SafetyEngine
-                    delay = self.safety.get_adaptive_delay(base_mode=speed_mode)
+                    delay = self._safety.get_adaptive_delay(base_mode=speed_mode)
                     is_turbo_or_fast = any(k in str(speed_mode).lower() for k in ("turbo", "fast"))
 
                     if not is_turbo_or_fast and (idx + 1) % break_every == 0:
                         micro_break = self._gaussian_delay(20.0, 45.0)
                         break_every = random.randint(5, 8)
-                        self.update_state(
+                        self._update_state(
                             scan_progress=f"⏸️ พักเบรกความปลอดภัย ({int(micro_break)} วินาที) จำลองพฤติกรรมมนุษย์..."
                         )
                         if not self._interruptible_sleep(worker, micro_break):
@@ -1054,7 +930,7 @@ class API:
                         break
 
             finally:
-                self._remove_unfollowed_from_cache(succeeded_ids, succeeded_usernames)
+                self._db_dirty = True
                 summary = {
                     "total": len(targets),
                     "success": success_count,
@@ -1062,7 +938,7 @@ class API:
                     "aborted": worker.abort_flag,
                     "succeeded_usernames": succeeded_usernames,
                 }
-                self.update_state(is_unfollowing=False, unfollow_finished=summary)
+                self._update_state(is_unfollowing=False, unfollow_finished=summary, unfollow_progress=None)
                 show_desktop_notification(
                     "UnfollowX เสร็จสิ้นรอบทำงาน",
                     f"สำเร็จ: {success_count} คน | ล้มเหลว: {failed_count} คน"
@@ -1073,7 +949,7 @@ class API:
             "status": "unfollow_started",
             "requested": requested_count,
             "queued": len(targets),
-            "skipped": smart_skipped,
+            "skipped": requested_count - len(targets),
         }
 
     def stop_unfollow(self):
@@ -1373,83 +1249,41 @@ class API:
 
     def export_data(self, data, fmt="json", data_type="non_followers"):
         try:
-            timestamp = time.strftime("%Y%m%d_%H%M%S")
-            desktop_dir = os.path.join(os.path.expanduser("~"), "Desktop")
-            target_dir = desktop_dir if os.path.exists(desktop_dir) else BASE_DIR
-
-            if data_type == "history":
-                filename = f"UnfollowX_History_{timestamp}.csv" if fmt == "csv" else f"UnfollowX_History_{timestamp}.json"
-                filepath = os.path.join(target_dir, filename)
-                if fmt == "csv":
-                    with open(filepath, "w", encoding="utf-8-sig", newline="") as f:
-                        writer = csv.writer(f)
-                        writer.writerow(["User ID", "Username", "Timestamp", "Status", "Profile URL"])
-                        for u in data:
-                            writer.writerow([
-                                u.get("id", ""),
-                                u.get("username", ""),
-                                u.get("timestamp", ""),
-                                u.get("status", ""),
-                                f"https://www.instagram.com/{u.get('username')}/"
-                            ])
-                else:
-                    with open(filepath, "w", encoding="utf-8") as f:
-                        json.dump(data, f, ensure_ascii=False, indent=2)
-            else:
-                filename = f"UnfollowX_Non_Followers_{timestamp}.csv" if fmt == "csv" else f"UnfollowX_Non_Followers_{timestamp}.json"
-                filepath = os.path.join(target_dir, filename)
-                if fmt == "csv":
-                    with open(filepath, "w", encoding="utf-8-sig", newline="") as f:
-                        writer = csv.writer(f)
-                        writer.writerow(["User ID", "Username", "Full Name", "Verified", "Private", "Profile URL"])
-                        for u in data:
-                            writer.writerow([
-                                u.get("id", ""),
-                                u.get("username", ""),
-                                u.get("full_name", ""),
-                                "Yes" if u.get("is_verified") else "No",
-                                "Yes" if u.get("is_private") else "No",
-                                f"https://www.instagram.com/{u.get('username')}/"
-                            ])
-                else:
-                    with open(filepath, "w", encoding="utf-8") as f:
-                        json.dump(data, f, ensure_ascii=False, indent=2)
-
-            return {"success": True, "filepath": filepath}
+            desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+            directory = desktop if os.path.isdir(desktop) else BASE_DIR
+            return {"success": True, "filepath": write_report(directory, data, fmt, data_type)}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def cleanup(self):
-        self.stop_unfollow()
-        if hasattr(self, "_worker") and self._worker:
-            self._worker.stop()
+    def _cleanup(self):
+        self._worker.stop()
 
 
 def main():
     api = API()
-    atexit.register(api.cleanup)
+    atexit.register(api._cleanup)
 
     window = webview.create_window(
         title=APP_TITLE,
         url=HTML_PATH,
         js_api=api,
-        width=980,
-        height=640,
+        width=1120,
+        height=760,
         min_size=(360, 480),
-        background_color="#12110f"
+        background_color="#f2f8fc"
     )
-    api.set_window(window)
+    api._set_window(window)
 
     def on_closing():
-        api.cleanup()
+        api._cleanup()
         return True
 
     window.events.closing += on_closing
 
     try:
-        webview.start(debug=False)
+        webview.start(debug=False, private_mode=False, storage_path=os.path.join(APPDATA_DIR, "ui"))
     finally:
-        api.cleanup()
+        api._cleanup()
         sys.exit(0)
 
 

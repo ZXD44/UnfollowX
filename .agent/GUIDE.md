@@ -8,14 +8,11 @@ This document covers end-user operations, developer workflows, and troubleshooti
 
 ### 1.1 Running the Prebuilt Binary
 1. Double-click `UnfollowX.exe`.
-2. The mini GUI dashboard opens in dark obsidian mode.
-3. If not already logged in, click **"Open Instagram Login"** (headed Chromium window opens).
-4. Log into Instagram normally (handles 2FA, OTP, and captcha).
-5. Once logged in and on the feed, return to UnfollowX and click **"Scan Non-Followers"**.
-6. The scanning progress bar updates dynamically (`0%` to `100%`).
-7. Review the list of accounts not following you back.
-8. Protect important friends or creators by clicking **"Whitelist"** (`🛡️`).
-9. Select targets and click **"Start Batch Unfollow"**.
+2. The whale dashboard loads saved lists locally. Chrome or Edge opens on demand.
+3. Use **Import file** to compare an Instagram JSON export locally, or **Connect Instagram** for a fresh scan.
+4. Sign in using the browser window and press **Scan account**.
+5. Review the list, protect accounts using the shield and check the names in the confirmation dialog.
+6. For details see [the user guide](../HOW_TO_USE.txt).
 
 ---
 
@@ -30,10 +27,7 @@ cd "source_code\python_engine"
 # 2. Install Python dependencies
 pip install -r requirements.txt
 
-# 3. Ensure Playwright Chromium browser is installed
-playwright install chromium
-
-# 4. Launch GUI application
+# 3. Launch GUI application
 python gui_app.py
 ```
 
@@ -45,10 +39,10 @@ The project provides a single-source-of-truth version management tool `scripts/s
 python scripts/set_version.py
 
 # Update version across all config files (version.py, version_info.txt, docs)
-python scripts/set_version.py 1.0.2
+python scripts/set_version.py 1.1.0
 
 # Update version AND compile new UnfollowX.exe in one command
-python scripts/set_version.py 1.0.2 --build
+python scripts/set_version.py 1.1.0 --build
 ```
 
 ### 2.3 Automation & Utility Scripts (`scripts/`)
@@ -107,7 +101,7 @@ Copy-Item "dist\UnfollowX.exe" "..\..\UnfollowX.exe" -Force
 ### Issue 2: Action Blocked / Challenge Required on Instagram
 - **Cause**: Unfollowing too fast or exceeding Instagram's heuristic spam thresholds.
 - **Remedy**:
-  1. UnfollowX v1.0.2's Circuit Breaker halts immediately upon detection.
+  1. UnfollowX v1.1.0's Circuit Breaker halts immediately upon detection.
   2. Inspect `%LOCALAPPDATA%\ZXD44-IG-Cleaner\unfollowx_audit.log` to see the exact trigger.
   3. If account is locked, **use the Instagram Mobile App on 4G/5G** to verify email/SMS and reset password (do not use desktop web to avoid the Facebook 500 error).
   4. Wait 24-48 hours before resuming any automation to allow trust scores to normalize.

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1160 240" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2=".16" y2="1">
+      <stop stop-color="#76d5ff"/><stop offset=".62" stop-color="#c5f4ff"/><stop offset="1" stop-color="#fffff4"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".05" y2="1">
+      <stop stop-color="#6aeeee"/><stop offset=".52" stop-color="#22cce9"/><stop offset="1" stop-color="#078de0"/>
+    </linearGradient>
+    <linearGradient id="mist">
+      <stop stop-color="#e7f8ff"/><stop offset=".24" stop-color="#e4f8ff" stop-opacity=".98"/>
+      <stop offset=".52" stop-color="#dcfaff" stop-opacity=".36"/><stop offset=".74" stop-color="#dbfaff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="spray" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#fff" stop-opacity=".15"/>
+    </linearGradient>
+    <path id="cloud" d="M0 44q8-13 33-12Q48 5 76 17C96-19 161-7 162 25q31-10 45 10 27-4 35 9Z"/>
+    <path id="gull" d="M0 0q10-4 17 3 5-10 22-8Q22-3 18 9 10 1 0 0Z"/>
+    <path id="crest" d="M0 0q56-6 88-1L51 0l14 1-25 1z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1160v240H0z"/>
+  <g fill="#fff9d9"><circle cx="691" cy="88" r="81" opacity=".2"/><circle cx="691" cy="88" r="68" opacity=".32"/><circle cx="691" cy="88" r="55" opacity=".95"/></g>
+  <g fill="url(#spray)">
+    <use xlink:href="#cloud" transform="translate(926 42) scale(1.45 1.8)"/>
+    <use xlink:href="#cloud" transform="translate(403 73) scale(1.1 1.2)"/>
+    <use xlink:href="#cloud" x="1032" y="91" fill="#fff"/>
+    <path d="M792 69q132-3 182-20l-46 13 42-2q-53 13-178 9M205 59q259 7 356-22Q506 66 205 59"/>
+  </g>
+  <g fill="#226b9f">
+    <use xlink:href="#gull" transform="translate(555 64) rotate(-12) scale(.82)"/>
+    <use xlink:href="#gull" transform="translate(602 46) rotate(14) scale(.52)"/>
+    <use xlink:href="#gull" transform="translate(584 84) rotate(9) scale(.46)"/>
+    <use xlink:href="#gull" transform="translate(1076 40) rotate(15) scale(.59)"/>
+    <use xlink:href="#gull" transform="translate(1111 56) scale(.32)"/>
+  </g>
+  <path fill="#91dce6" d="M300 164v-40l65 3q41 13 72 0 32-11 66 7l19 2q28-2 39 7l52 11q91-7 135 5l412-5v15Z"/>
+  <path fill="#74d4da" d="M933 163q44-19 70-17c42 4 67-33 112-32l45-22v76Z"/>
+  <path fill="#3eb7cb" d="m1016 162 52-11 26-10 9 2q40-22 57-20v46Z"/>
+  <path fill="url(#water)" d="M0 157q309 2 587-1l573 5v79H0Z"/>
+  <path fill="#fff" d="m478 156 261-1-123 4-57-1-38 1zm543 7 139-3v3z"/>
+  <path fill="#fff9c9" d="m615 160 125-2-41 4 14 2-89 2 37-4zm-7 11 86-4 46 4-64 1-7 3-51 1 33-5zm24 9 109-3-32 3 9 4-53 1 4-4z"/>
+  <path fill="#34d8df" d="M0 184c138-13 244 38 393 5s187-12 248 5l263 8q135 1 256-28v66H0Z"/>
+  <path fill="#13bde1" d="M0 202c110-35 232 65 408 8s245 29 338 9c137-29 258-20 414-40v61H0Z"/>
+  <path fill="#0099dc" d="M0 232c286 25 307-70 566-13s288 13 426-8c59-9 112-8 168-1v30H0Z"/>
+  <g fill="#fff" opacity=".88">
+    <use xlink:href="#crest" x="461" y="165"/><use xlink:href="#crest" x="1014" y="171"/>
+    <use xlink:href="#crest" x="525" y="191"/><use xlink:href="#crest" x="336" y="201"/>
+    <use xlink:href="#crest" x="488" y="222"/><use xlink:href="#crest" x="1094" y="185"/>
+    <path d="M352 216q139-54 236-21-79-18-141 1l21-1zm647-8 125-14-17 5 52-1q-111 1-160 10Z"/>
+  </g>
+  <path fill="#087acb" d="M0 240q183 1 296-15t222 15m345 0q151-37 297-14v14"/>
+  <path fill="url(#mist)" d="M0 0h1160v240H0z"/>
+</svg>

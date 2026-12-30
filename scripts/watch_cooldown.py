@@ -228,8 +228,8 @@ def check_and_scan():
         if StorageManager and os.path.exists(DB_PATH):
             try:
                 storage = StorageManager(DB_PATH)
-                storage.save_scan_snapshot("followers", scan_data.get("followers", []))
-                storage.save_scan_snapshot("following", scan_data.get("following", []))
+                storage.save_snapshots(followers=scan_data.get("followers", []),
+                                       following=scan_data.get("following", []), lost=[])
                 print("Saved snapshot into SQLite DB.")
             except Exception as e:
                 print(f"Error saving DB: {e}")

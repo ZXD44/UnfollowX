@@ -1,37 +1,48 @@
-==================================================
-   UnfollowX PRO v1.0.2 — By ZXD44
-==================================================
+UnfollowX PRO v1.1.0 — ZXD44
 
-[🇹🇭 ภาษาไทย - คู่มือการใช้งานหลัก]
-1. ดับเบิลคลิกเปิดไฟล์: UnfollowX.exe
-2. กดปุ่ม "Chrome" เพื่อเข้าสู่ระบบ Instagram (จำเซสชันถาวร ปลอดภัย 100%)
-3. สลับมาที่หน้าแอป UnfollowX:
-   - กดปุ่ม "🇹🇭 TH / 🇬🇧 EN" ที่แถบด้านบนเพื่อสลับภาษาตามต้องการ
-   - กดปุ่ม "สแกน" เพื่อดึงรายชื่อคนไม่ฟอลกลับ (แสดงความคืบหน้า 0% - 100%)
-   - กดปุ่ม "🛡️" หน้าชื่อคนสำคัญที่ไม่ต้องการให้โดนลบ (ระบบ Whitelist)
-   - เลือกคนที่ไม่ติดตามกลับ หรือใช้ปุ่ม "1-Click เคลียร์" (จำกัดสูงสุด 15 คนต่อรอบ)
-   - เลือกระดับความเร็ว: ⚡ Turbo 3-7s / 🚀 Fast 8-16s / ⚖️ Balanced 18-32s / 🛡️ Safe 30-50s (แนะนำ Safe)
-   - กดปุ่ม "ลบ" เพื่อเริ่มกระบวนการเลิกติดตามอัตโนมัติ (พักสายตาอัตโนมัติ 1.5-2.5 นาที)
-   - กดปุ่ม "📋 Logs" ที่แถบด้านบนเพื่อเปิดดูบันทึกการทำงานอย่างละเอียด
-   - โควตาความปลอดภัยรายวัน: ไม่เกิน 50 คนในรอบ 24 ชั่วโมง เพื่อป้องกันบัญชีโดนแบนเด็ดขาด
-   - จัดการรายชื่อเอง (Manual): หากติด Cooldown สแกน สามารถกด "จัดการรายชื่อด้วยตนเอง" เพื่อเปิดดูโปรไฟล์ใน Chrome หรือเพิ่ม Username เพื่อกดยกเลิกเอง 1-Click ได้ทันที
+วิธีใช้งาน
 
---------------------------------------------------
+เปิด UnfollowX.exe บน Windows ที่มี WebView2 แล้วเลือกวิธีเริ่มต้น
 
-[🇬🇧 ENGLISH - QUICK USER GUIDE]
-1. Double-click to launch: UnfollowX.exe
-2. Click "Chrome" button to log in to Instagram (Session persists safely).
-3. Return to the UnfollowX window:
-   - Click "🇹🇭 TH / 🇬🇧 EN" at the top to toggle language anytime.
-   - Click "Scan" to fetch non-followers (Live progress 0% - 100%).
-   - Click "🛡️" to protect important accounts (Whitelist).
-   - Select targets or click "1-Click Clean" (Max 15 per batch).
-   - Choose speed mode: ⚡ Turbo 3-7s / 🚀 Fast 8-16s / ⚖️ Balanced 18-32s / 🛡️ Safe 30-50s (Safe recommended).
-   - Click "Unfollow" to execute safely (Includes automated 1.5-2.5 min breaks).
-   - Click "📋 Logs" in the top bar to inspect detailed execution audit logs.
-   - Daily Safe Cap: Maximum 50 unfollows per 24 hours to prevent heuristic bot flags.
-   - Manual Mode: Click "Manual Mode" or "View Profile" to jump directly to Instagram in Chrome to unfollow manually 1-Click even during scan cooldowns.
+• เชื่อมต่อ Instagram
+  เข้าสู่ระบบใน Chrome หรือ Edge ที่แอปเปิดให้ กลับมาที่แอปแล้วกด “สแกนบัญชี”
+  หากเห็นข้อมูลที่บันทึกไว้ ให้กด “สแกนใหม่” ก่อนเลิกติดตาม
+• นำเข้าไฟล์
+  เลือก ZIP ที่มีข้อมูล Instagram รูปแบบ JSON หรือเลือก following.json
+  พร้อม followers_1.json และไฟล์ผู้ติดตามทุกส่วนในครั้งเดียว
+  ใช้ตรวจในเครื่องได้โดยไม่ต้องล็อกอิน ผลนำเข้าไม่ทับข้อมูลการสแกน
+• เพิ่มรายชื่อเอง
+  กด + แล้ววางชื่อคั่นด้วยเว้นวรรค จุลภาค หรือขึ้นบรรทัดใหม่
+  ชื่อที่กรอกเองอยู่จนปิดแอป กดรูปลูกศรข้างชื่อเพื่อเปิดโปรไฟล์
 
-==================================================
-* พัฒนาและแจกฟรีโดย ZXD44 / Developed by ZXD44
-==================================================
+กดรูปโล่ข้างชื่อเพื่อป้องกันบัญชี กดซ้ำเพื่อเลิกป้องกัน
+ค้นหาจากชื่อบัญชีหรือชื่อที่แสดง ใช้ปุ่มตัวกรองเพื่อจำกัดผลลัพธ์
+ปุ่มดาวน์โหลดส่งออกผลที่กรองแล้วทั้งหมดเป็น CSV หรือ JSON
+
+เลือกได้เฉพาะบัญชีที่ผลสแกนล่าสุดยืนยันว่าไม่ติดตามกลับ
+ตรวจชื่อในกล่องยืนยันก่อนเริ่ม เลือก “หยุด” เพื่อหยุดงานที่ยังเหลือ
+ตั้งค่าเริ่มต้นรอบละ 10 บัญชี สูงสุด 15 บัญชี และไม่เกินโควตาที่เหลือ
+การทำงานอัตโนมัติอาจทำให้ Instagram จำกัดบัญชีได้ทุกระดับความเร็ว
+
+กด TH หรือ EN เพื่อเปลี่ยนภาษา กดเฟืองเพื่อตั้งค่าเสียง ปักหน้าต่าง และเปิดบันทึก
+ประวัติและบัญชีที่ป้องกันไว้เก็บในเครื่อง การล้างประวัติไม่คืนโควตา 24 ชั่วโมง
+
+English
+
+Open UnfollowX.exe on Windows with WebView2. Choose a starting point.
+
+• Connect Instagram, sign in using the Chrome or Edge window, then choose Scan account.
+  Saved results require a fresh scan before you can unfollow.
+• Import file accepts a JSON-format Instagram ZIP or following.json together with every
+  followers_*.json part. Files are compared locally and do not replace saved scans.
+• Add manually accepts names separated by commas, spaces or new lines.
+  The list clears on exit. Use the arrow beside a name to open that profile.
+
+Use the shield to protect or unprotect an account. Search by username or display name.
+Download exports all filtered results as CSV or JSON.
+Only accounts confirmed by a fresh scan are eligible. Check the names in the confirmation
+dialog. Stop cancels remaining work. The default batch is 10, capped at 15 and the remaining
+quota. Automated actions may lead to Instagram restrictions at any speed.
+
+TH / EN changes language. Settings contains sound, pinning, speed and logs.
+History and protections are stored locally. Clearing history does not reset the 24-hour quota.

@@ -1,6 +1,6 @@
 # .agent Directory Index (สารบัญคู่มือระบบ)
 
-Welcome to the internal system and agentic documentation directory for **UnfollowX PRO v1.0.2** (Bilingual TH / EN).
+Welcome to the internal system and agentic documentation directory for **UnfollowX PRO v1.1.0** (Bilingual TH / EN).
 
 ## User & Public Documentation
 - [README.md (🇹🇭 ภาษาไทย & 🇬🇧 English)](../README.md): เอกสารแนะนำโปรเจกต์ฉบับสมบูรณ์ (รวมภาษาไทยและภาษาอังกฤษในไฟล์เดียว)

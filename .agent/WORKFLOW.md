@@ -39,7 +39,7 @@ When exposing a new Python method to JavaScript via PyWebView:
        except Exception as e:
            return {"success": False, "error": str(e)}
    ```
-3. **Frontend Integration in `gui_template.html`**:
+3. **Frontend Integration in `ui/app.js`**:
    - Wrap RPC calls in `try/catch`.
    - Never block the UI thread waiting for responses.
    - Call via `await window.pywebview.api.my_new_feature(...)`.
@@ -48,20 +48,13 @@ When exposing a new Python method to JavaScript via PyWebView:
 
 ### SOP 2: Modifying UI or Adding Visual Elements
 
-1. **Impeccable Style Standards**:
-   - Theme: Obsidian Dark palette (`#080a0f`, `#10141f`, `#161c2c`, `#1f273d`).
-   - Density: Compact mini layout (Header ≤ 38px, Rows ≤ 34px, Buttons ≤ 26px).
-   - Zero external CDNs: All CSS, SVGs, and audio synthesizers must run 100% offline.
-2. **Bilingual Requirement (MANDATORY)**:
-   - When adding text, add translations to **both** `th` (Primary) and `en` in the `I18N` dictionary in `gui_template.html`:
-     ```javascript
-     const I18N = {
-       th: { myLabel: "ข้อความภาษาไทย" },
-       en: { myLabel: "English Text" }
-     };
-     ```
-   - Attach `data-i18n="myLabel"` to HTML elements or use `t("myLabel")` in JavaScript.
-   - Test language switching via the `🇹🇭 TH | 🇬🇧 EN` toggle button.
+1. **Whale dashboard**
+   - Keep layout and colors in `ui/styles.css` and illustrations under `ui/art/`.
+   - Load icons, styles and artwork locally. Inspect the empty and populated layouts at narrow and wide window sizes.
+2. **Thai and English**
+   - Add each label as a pair in `ui/i18n.js`, e.g. `myLabel: ['ข้อความภาษาไทย', 'English text']`.
+   - Use `data-t="myLabel"` in HTML or `t("myLabel")` in JavaScript.
+   - Check the TH / EN switch and verify labels fit in both languages.
 
 ---
 
@@ -90,13 +83,13 @@ The project uses a complete 1-command automation pipeline [scripts/set_version.p
 
 ```powershell
 # Complete 1-Command Automated Pipeline (Bump + Build + Push + GitHub Release + Asset Upload):
-python scripts/set_version.py 1.0.2 --build --release
+python scripts/set_version.py 1.1.0 --build --release
 ```
 
 **What this single command executes end-to-end:**
 1. **Version Synchronization**: Updates `version.py`, `version_info.txt`, `HOW_TO_USE.txt`, and `.agent/README.md`.
 2. **EXE Compilation**: Compiles `UnfollowX.exe` with Windows PE metadata and copies to root.
-3. **Git Commit & Tag**: Commits under `ZXD44 <zxd44@users.noreply.github.com>` and tags `v1.0.2`.
+3. **Git Commit & Tag**: Commits under `ZXD44 <zxd44@users.noreply.github.com>` and tags `v1.1.0`.
 4. **Push to GitHub**: Pushes commit and tag to `https://github.com/ZXD44/UnfollowX.git`.
 5. **Publish GitHub Release**: Calls GitHub API to create/update release on `https://github.com/ZXD44/UnfollowX/releases` with beautiful bilingual release notes.
 6. **Upload Binary Asset**: Uploads `UnfollowX.exe` directly to the release assets.
@@ -110,14 +103,14 @@ To release a new version to [https://github.com/ZXD44/UnfollowX/releases](https:
 1. **Commit and Tag**:
    ```powershell
    git add .
-   git commit -m "feat: release version v1.0.2"
-   git tag -a v1.0.2 -m "UnfollowX PRO v1.0.2"
+   git commit -m "feat: release version v1.1.0"
+   git tag -a v1.1.0 -m "UnfollowX PRO v1.1.0"
    git push origin main --tags
    ```
 2. **Publish Release & Upload Executable**:
    - Go to: `https://github.com/ZXD44/UnfollowX/releases/new`
-   - Select Tag `v1.0.2`.
-   - Title: `UnfollowX PRO v1.0.2 — [Release Highlights]`
+   - Select Tag `v1.1.0`.
+   - Title: `UnfollowX PRO v1.1.0 — [Release Highlights]`
    - Attach binary asset: Drag & drop `UnfollowX.exe` (~51 MB).
    - Write bilingual release notes using the standard template below.
 
@@ -168,6 +161,6 @@ Before publishing any code or building an executable, verify:
 - [ ] PyWebView JS Bridge: No public non-underscore attributes exposing .NET objects on `API`.
 - [ ] Rate limits: Unfollow delay is at least 15-35s randomized jitter; batch cap is 15-30.
 - [ ] Whitelist protection: Whitelisted accounts (`🛡️`) are strictly bypassed during automated cleanups.
-- [ ] Bilingual check: All new text keys exist in both `th` and `en` dictionaries in `gui_template.html`.
+- [ ] Bilingual check: All new text keys exist as Thai/English pairs in `ui/i18n.js`.
 - [ ] Clean repository: No temporary build files (`build/`, `dist/`, `__pycache__/`) tracked in Git.
 - [ ] Standalone EXE properties: Windows File Version and Product Version match `version.py`.

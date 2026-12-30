@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; img-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>UnfollowX PRO</title>
+  <link rel="icon" href="art/mark.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="icons.js"></script>
+  <script defer src="i18n.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><img src="art/mark.svg" alt="">Unfollow<span>X</span><small>PRO</small></div>
+      <nav>
+        <button id="history" data-tip="history"><i data-icon="history"></i><span data-t="history"></span></button>
+        <span class="divider"></span>
+        <button id="language" data-tip="switchLang"><i data-icon="globe"></i><b>TH</b></button>
+        <button id="settings" data-tip="settings"><i data-icon="settings"></i></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <img class="whale" src="art/whale.svg" alt="">
+      <div class="intro">
+        <div id="status" role="status"></div>
+        <h1 data-t="heading"></h1>
+        <p id="description"></p>
+        <div class="actions">
+          <button class="primary" id="connect"><i data-icon="instagram"></i><span></span></button>
+          <button class="paper" id="import" data-tip="importHelp"><i data-icon="upload"></i><span data-t="import"></span></button>
+        </div>
+      </div>
+    </section>
+    <section class="stats">
+      <div><i data-icon="userPlus"></i><div><span data-t="following"></span><b id="following">0</b></div></div>
+      <div><i data-icon="users"></i><div><span data-t="followers"></span><b id="followers">0</b></div></div>
+      <div><i data-icon="heart"></i><div><span data-t="mutual"></span><b id="mutual">0</b></div></div>
+      <div><i data-icon="userMinus"></i><div><span data-t="non_followers"></span><b id="non_followers">0</b></div></div>
+    </section>
+    <div class="notice" id="notice" role="alert" hidden>
+      <i data-icon="alert"></i><span></span><button data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <section id="progress" hidden>
+      <div class="progressText" role="status"><strong></strong><span></span></div>
+      <progress max="100" value="0"></progress>
+      <button id="stop" class="danger" data-t="stop"></button>
+    </section>
+    <section class="workspace">
+      <div class="toolbar">
+        <div id="tabs">
+          <button data-tab="non_followers"><i data-icon="userMinus"></i><span data-t="non_followers"></span><small>0</small></button>
+          <button data-tab="lost"><i data-icon="userX"></i><span data-t="lost"></span><small>0</small></button>
+          <button data-tab="protected"><i data-icon="shield"></i><span data-t="protected"></span><small>0</small></button>
+          <button data-tab="manual" hidden><span data-t="manual"></span><small>0</small></button>
+          <button data-tab="queue" hidden><span data-t="queue"></span><small>0</small></button>
+        </div>
+        <div class="tools">
+          <label class="search"><i data-icon="search"></i><input type="search" id="search" data-placeholder="search" autocomplete="off"></label>
+          <button class="outline" id="filter" data-tip="filter" popovertarget="filters"><i data-icon="filter"></i></button>
+          <button class="outline" id="add" data-tip="add"><i data-icon="plus"></i></button>
+          <button class="outline" id="export" data-tip="export" popovertarget="formats"><i data-icon="download"></i></button>
+        </div>
+      </div>
+      <div id="bulk" hidden>
+        <label><input id="select" type="checkbox"><span id="selectText"></span></label>
+        <button id="clear" data-t="reset"></button>
+        <button class="danger" id="unfollow"></button>
+      </div>
+      <div id="empty">
+        <img src="art/dive.svg" alt="">
+        <h2></h2>
+        <p></p>
+        <button class="link" id="emptyAction"></button>
+      </div>
+      <div id="results" tabindex="0" hidden>
+        <div id="list"></div>
+        <button id="more" class="link" data-t="more"></button>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <div><i data-icon="gauge"></i><span data-t="quota"></span><strong id="daily"></strong><progress id="quota" max="50" value="0"></progress></div>
+    <div><i data-icon="lock"></i><span data-t="local"></span><span class="divider"></span><span id="version"></span></div>
+  </footer>
+
+  <div id="filters" popover>
+    <button data-filter="all" data-t="all"></button><button data-filter="verified" data-t="verified"></button>
+    <button data-filter="private" data-t="private"></button><button data-filter="unprotected" data-t="unprotected"></button>
+  </div>
+  <div id="formats" popover>
+    <button data-format="csv" data-t="csv"></button><button data-format="json" data-t="json"></button>
+  </div>
+
+  <dialog id="preferences" aria-labelledby="settingsTitle">
+    <div class="dialogTitle"><h2 id="settingsTitle" data-t="settings"></h2><button data-close data-tip="close"><i data-icon="close"></i></button></div>
+    <label><span data-t="batch"></span><select id="batch"><option>5</option><option selected>10</option><option>15</option></select></label>
+    <label><span data-t="speed"></span><select id="speed">
+      <option value="ultimate_safe" data-t="safe"></option><option value="stealth_balanced" data-t="balanced"></option>
+      <option value="fast" data-t="fast"></option><option value="turbo_fast" data-t="turbo"></option>
+    </select></label>
+    <p data-t="speedHint"></p>
+    <label><span data-t="sound"></span><input type="checkbox" id="sound" role="switch"></label>
+    <label><span data-t="pin"></span><input type="checkbox" id="pin" role="switch"></label>
+    <div class="dialogActions">
+      <button id="logs" class="outline"><i data-icon="folder"></i><span data-t="logs"></span></button>
+      <button id="browser" class="outline"><i data-icon="instagram"></i>Instagram</button>
+      <button data-close class="primary" data-t="done"></button>
+    </div>
+  </dialog>
+  <dialog id="manualDialog" aria-labelledby="manualTitle">
+    <div class="dialogTitle"><h2 id="manualTitle" data-t="add"></h2><button data-close data-tip="close"><i data-icon="close"></i></button></div>
+    <p data-t="manualHelp"></p>
+    <textarea id="names" rows="4" autofocus spellcheck="false" data-placeholder="example"></textarea>
+    <p class="error" id="inputError" role="alert"></p>
+    <div class="dialogActions">
+      <button class="outline" id="openFirst" data-t="profile"></button>
+      <button class="primary" id="submit" data-t="add"></button>
+    </div>
+  </dialog>
+  <dialog id="historyDialog" aria-labelledby="historyTitle">
+    <div class="dialogTitle"><h2 id="historyTitle" data-t="history"></h2><button data-close data-tip="close"><i data-icon="close"></i></button></div>
+    <label class="search"><i data-icon="search"></i><input type="search" id="historySearch" data-placeholder="search"></label>
+    <div id="historyList"></div>
+    <div class="dialogActions"><button id="erase" class="outline error" data-t="erase"></button><button class="primary" id="saveHistory" data-t="csv"></button></div>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle"></h2><p></p><div class="targets"></div>
+    <form method="dialog" class="dialogActions"><button value="cancel" autofocus class="outline" data-t="cancel"></button><button value="yes" class="danger" data-t="confirm"></button></form>
+  </dialog>
+  <div id="toast" role="status" popover="manual"></div>
+</body>
+</html>
